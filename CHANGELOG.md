@@ -28,7 +28,7 @@ Record verified, release-relevant product or operator changes here. No release e
 
 - Migrate Core, Infrastructure, Tests, the internal compatibility generator, and the WPF app to .NET 10 LTS; pin Release win-x64 runtime 10.0.15 and audit official signed runtime packages and original notices.
 - Add a manually dispatched GitHub Actions verification workflow and a MakeAppx-based MSIX/MSIXUPLOAD fallback that shares the Store manifest, runtime pin, and publish output with the WAP path.
-- Prepare a Windows-hosted verification workflow with immutable action pins, protected-asset hashing, independent canonical/publish/license/dependency-audit jobs, and a seven-day evidence allowlist; workflow execution remains pending default-branch registration.
+- Prepare a Windows-hosted verification workflow with immutable action pins, one resolved target SHA shared by all jobs, protected-asset hashing, least-privilege GitHub CLI authentication for attestation checks, full solution-project NuGet coverage, runtime servicing metadata checks, and a seven-day evidence allowlist; workflow execution remains pending default-branch registration.
 - Describe the desktop output as HWPX-only in the app subtitle and package metadata while HWP binary export remains unsupported.
 - Verify the PDFium release provenance and bundled license notices; include the original dependency/runtime notice bundle beside the single-file EXE and add a reproducible audit gate.
 - Require a valid TRX with at least 122 executed tests and zero failures/skips, with a bounded timeout and explicit testhost policy-block classification.
