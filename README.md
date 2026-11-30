@@ -1,6 +1,6 @@
 # PDF2HWP — HWPX Visual Fidelity 변환기
 
-Windows x64 / .NET 8 / WPF 기반 PDF→HWPX 데스크톱 앱입니다. 현재 구현된 변환 경로는 PDF 페이지를 PDFium으로 렌더링하고 HWPX 페이지 배경 이미지로 패키징하는 Visual Fidelity 모드입니다. 페이지 순서·회전·자르기·중복을 편집할 수 있으며, 패키지 검증을 통과한 결과만 출력합니다. 프로젝트는 사전 출시 상태이며, 한컴오피스 호환성은 문서에 명시된 수동 검증 범위로 제한됩니다.
+Windows x64 / .NET 10 LTS / WPF 기반 PDF→HWPX 데스크톱 앱입니다. 현재 구현된 변환 경로는 PDF 페이지를 PDFium으로 렌더링하고 HWPX 페이지 배경 이미지로 패키징하는 Visual Fidelity 모드입니다. 페이지 순서·회전·자르기·중복을 편집할 수 있으며, 패키지 검증을 통과한 결과만 출력합니다. 프로젝트는 사전 출시 상태이며, 한컴오피스 호환성은 문서에 명시된 수동 검증 범위로 제한됩니다.
 
 ## Build and run
 
@@ -86,3 +86,5 @@ The current build must **not** be considered:
 - `HANCOM_COMPATIBILITY_PASS`
 
 until the remaining compatibility and manual validation gates are completed.
+
+Microsoft Store용 MSIX 준비는 [Store 배포 문서](docs/deployment/MICROSOFT_STORE.md)를 참조하세요. 패키징은 미검증이며 제출 차단 상태입니다. 기존 EXE 배포는 유지됩니다.

@@ -72,6 +72,23 @@ if ((Get-RawSha256FromBytes $binarySample) -ieq (Get-RawSha256FromBytes $binaryS
 Write-Output 'LICENSE_TEXT_NORMALIZATION_SELF_TESTS_PASS'
 
 New-Item -ItemType Directory -Force -Path $audit | Out-Null
+[xml]$buildProps = Get-Content -Raw -LiteralPath (Join-Path $root 'Directory.Build.props')
+[xml]$appProject = Get-Content -Raw -LiteralPath (Join-Path $root 'src\Pdf2Hwp.App\Pdf2Hwp.App.csproj')
+$assetFrameworkName = $buildProps.Project.PropertyGroup | Where-Object TargetFramework | Select-Object -ExpandProperty TargetFramework -First 1
+$appTargetFramework = $appProject.Project.PropertyGroup | Where-Object TargetFramework | Select-Object -ExpandProperty TargetFramework -First 1
+$runtimePolicyVersion = $buildProps.Project.PropertyGroup | Where-Object RuntimeFrameworkVersion | Select-Object -ExpandProperty RuntimeFrameworkVersion -First 1
+if (-not $assetFrameworkName -or -not $appTargetFramework) { throw 'TARGET_FRAMEWORK_MISSING' }
+if (-not $runtimePolicyVersion) { throw 'AUDITED_RUNTIME_VERSION_MISSING' }
+$publishedDeps = Get-Content (Join-Path $root "src\Pdf2Hwp.App\bin\Release\$appTargetFramework\win-x64\PDF2HWP.deps.json") -Raw | ConvertFrom-Json
+$publishedApp = $publishedDeps.targets.PSObject.Properties[$publishedDeps.runtimeTarget.name].Value.PSObject.Properties | Where-Object Name -like 'PDF2HWP/*' | Select-Object -First 1
+$coreVersion = [string]$publishedApp.Value.dependencies.'runtimepack.Microsoft.NETCore.App.Runtime.win-x64'
+$desktopVersion = [string]$publishedApp.Value.dependencies.'runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64'
+if (-not $coreVersion -or -not $desktopVersion) { throw 'Published runtime versions missing from deps.json.' }
+foreach ($pair in @(@('Microsoft.NETCore.App.Runtime.win-x64',$coreVersion), @('Microsoft.WindowsDesktop.App.Runtime.win-x64',$desktopVersion))) {
+    $rootPath = Join-Path $root "licenses\third-party\$($pair[0])"
+    $versions = @(Get-ChildItem -LiteralPath $rootPath -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    if ($pair[1] -notin $versions) { throw "RUNTIME_LICENSE_BUNDLE_MISMATCH: $($pair[0]) resolved=$($pair[1]) bundle=$($versions -join ',')" }
+}
 $downloads = @(
     @{ Name='pdfium-win-x64.tgz'; Uri='https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7961/pdfium-win-x64.tgz' },
     @{ Name='pdfium-attestation.json'; Uri='https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7961/pdfium-attestation.json' },
@@ -80,9 +97,8 @@ $downloads = @(
     @{ Name='pdftoimage.5.4.0.nupkg'; Uri='https://api.nuget.org/v3-flatcontainer/pdftoimage/5.4.0/pdftoimage.5.4.0.nupkg' },
     @{ Name='skiasharp.4.150.1.nupkg'; Uri='https://api.nuget.org/v3-flatcontainer/skiasharp/4.150.1/skiasharp.4.150.1.nupkg' },
     @{ Name='skiasharp.nativeassets.win32.4.150.1.nupkg'; Uri='https://api.nuget.org/v3-flatcontainer/skiasharp.nativeassets.win32/4.150.1/skiasharp.nativeassets.win32.4.150.1.nupkg' },
-    @{ Name='microsoft.netcore.app.runtime.win-x64.8.0.27.nupkg'; Uri='https://api.nuget.org/v3-flatcontainer/microsoft.netcore.app.runtime.win-x64/8.0.27/microsoft.netcore.app.runtime.win-x64.8.0.27.nupkg' },
-    @{ Name='microsoft.windowsdesktop.app.runtime.win-x64.8.0.27.nupkg'; Uri='https://api.nuget.org/v3-flatcontainer/microsoft.windowsdesktop.app.runtime.win-x64/8.0.27/microsoft.windowsdesktop.app.runtime.win-x64.8.0.27.nupkg' }
-)
+    @{ Name="microsoft.netcore.app.runtime.win-x64.$coreVersion.nupkg"; Uri="https://api.nuget.org/v3-flatcontainer/microsoft.netcore.app.runtime.win-x64/$coreVersion/microsoft.netcore.app.runtime.win-x64.$coreVersion.nupkg" },
+    @{ Name="microsoft.windowsdesktop.app.runtime.win-x64.$desktopVersion.nupkg"; Uri="https://api.nuget.org/v3-flatcontainer/microsoft.windowsdesktop.app.runtime.win-x64/$desktopVersion/microsoft.windowsdesktop.app.runtime.win-x64.$desktopVersion.nupkg" })
 foreach ($download in $downloads) {
     $path = Join-Path $audit $download.Name
     if (-not (Test-Path $path -PathType Leaf)) { Invoke-WebRequest -Uri $download.Uri -OutFile $path }
@@ -110,29 +126,41 @@ $assets = Get-Content $assetsPath -Raw | ConvertFrom-Json
 foreach ($package in @('PDFtoImage/5.4.0','PdfPig/0.1.15','bblanchon.PDFium.Win32/152.0.7961','SkiaSharp/4.150.1','SkiaSharp.NativeAssets.Win32/4.150.1')) {
     if (-not $assets.libraries.PSObject.Properties.Name.Contains($package)) { throw "Resolved package missing from project.assets.json: $package" }
 }
-$windowsAssets = $assets.targets.'net8.0/win-x64'
-if ($null -eq $windowsAssets) { throw 'The net8.0/win-x64 dependency target is missing.' }
-if ($null -eq $windowsAssets.'bblanchon.PDFium.Win32/152.0.7961'.native.'runtimes/win-x64/native/pdfium.dll') {
+$assetFramework = $assets.project.frameworks.PSObject.Properties.Name | Where-Object { $_ -eq $assetFrameworkName } | Select-Object -First 1
+$frameworkAssets = if ($assetFramework) { $assets.targets.PSObject.Properties[$assetFramework].Value } else { $null }
+if ($null -eq $frameworkAssets) { throw "The $assetFrameworkName dependency target is missing from project.assets.json." }
+if ($null -eq $frameworkAssets.'bblanchon.PDFium.Win32/152.0.7961'.runtimeTargets.'runtimes/win-x64/native/pdfium.dll') {
     throw 'The expected win-x64 PDFium native runtime asset is missing.'
 }
-$appDepsPath = Join-Path $root 'src\Pdf2Hwp.App\bin\Release\net8.0-windows\win-x64\PDF2HWP.deps.json'
+$appDepsPath = Join-Path $root "src\Pdf2Hwp.App\bin\Release\$appTargetFramework\win-x64\PDF2HWP.deps.json"
 $appDeps = Get-Content $appDepsPath -Raw | ConvertFrom-Json
-$publishedPackages = @($appDeps.libraries.PSObject.Properties | Where-Object { $_.Value.type -eq 'package' } | ForEach-Object Name)
+$publishedPackages = @($appDeps.libraries.PSObject.Properties | Where-Object { $_.Value.type -in @('package','runtimepack') } | ForEach-Object Name)
 foreach ($package in @('PdfPig/0.1.15','PDFtoImage/5.4.0','bblanchon.PDFium.Win32/152.0.7961','SkiaSharp/4.150.1','SkiaSharp.NativeAssets.Win32/4.150.1')) {
     if ($package -notin $publishedPackages) { throw "Resolved publish dependency missing from PDF2HWP.deps.json: $package" }
 }
 $appTargetName = $appDeps.runtimeTarget.name
 $appTarget = $appDeps.targets.PSObject.Properties[$appTargetName].Value
 $appEntry = $appTarget.PSObject.Properties | Where-Object Name -like 'PDF2HWP/*' | Select-Object -First 1
-if ($null -eq $appEntry -or $appEntry.Value.dependencies.'runtimepack.Microsoft.NETCore.App.Runtime.win-x64' -ne '8.0.27' -or $appEntry.Value.dependencies.'runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64' -ne '8.0.27') {
-    throw 'The self-contained .NET Core/Desktop runtime pack versions in PDF2HWP.deps.json do not match the notice bundle.'
+if ($null -eq $appEntry) { throw 'Published app dependency entry missing from PDF2HWP.deps.json.' }
+foreach ($runtime in @(
+    @{ Id='Microsoft.NETCore.App.Runtime.win-x64'; Resolved=[string]$appEntry.Value.dependencies.'runtimepack.Microsoft.NETCore.App.Runtime.win-x64' },
+    @{ Id='Microsoft.WindowsDesktop.App.Runtime.win-x64'; Resolved=[string]$appEntry.Value.dependencies.'runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64' }
+)) {
+    if (-not $runtime.Resolved) { throw "Published runtime package missing: $($runtime.Id)" }
+    if ($runtime.Resolved -ne $runtimePolicyVersion) { throw "RUNTIME_VERSION_POLICY_MISMATCH: $($runtime.Id) policy=$runtimePolicyVersion resolved=$($runtime.Resolved)" }
+    $bundleRoot = Join-Path $root "licenses\third-party\$($runtime.Id)"
+    $noticeVersions = @(Get-ChildItem -LiteralPath $bundleRoot -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    if ($runtime.Resolved -notin $noticeVersions) { throw "RUNTIME_LICENSE_BUNDLE_MISMATCH: $($runtime.Id) resolved=$($runtime.Resolved) bundle=$($noticeVersions -join ',')" }
+    $expectedPackage = "runtimepack.$($runtime.Id)/$($runtime.Resolved)"
+    if ($expectedPackage -notin $publishedPackages) { throw "RUNTIME_LICENSE_BUNDLE_MISMATCH: deps.json package $expectedPackage missing" }
+    $runtime.Nupkg = Join-Path $audit ("$($runtime.Id.ToLowerInvariant()).$($runtime.Resolved).nupkg")
 }
 
 $archive = Join-Path $audit 'pdfium-win-x64.tgz'
 $attestationPath = Join-Path $audit 'pdfium-attestation.json'
 $nupkg = Join-Path $audit 'bblanchon.PDFium.Win32.152.0.7961.nupkg'
 $releaseDll = Join-Path $releaseDirectory 'bin\pdfium.dll'
-$projectDll = Join-Path $root 'src\Pdf2Hwp.App\bin\Release\net8.0-windows\win-x64\pdfium.dll'
+$projectDll = Join-Path $root "src\Pdf2Hwp.App\bin\Release\$appTargetFramework\win-x64\pdfium.dll"
 foreach ($required in @($archive,$attestationPath,$nupkg,$releaseDll,$projectDll)) {
     if (-not (Test-Path $required -PathType Leaf)) { throw "Required local audit/build file is missing: $required" }
 }
@@ -163,16 +191,28 @@ $nupkgPaths = @(
     (Join-Path $audit 'pdfpig.0.1.15.nupkg'),
     (Join-Path $audit 'pdftoimage.5.4.0.nupkg'),
     (Join-Path $audit 'skiasharp.4.150.1.nupkg'),
-    (Join-Path $audit 'skiasharp.nativeassets.win32.4.150.1.nupkg'),
-    (Join-Path $audit 'microsoft.netcore.app.runtime.win-x64.8.0.27.nupkg'),
-    (Join-Path $audit 'microsoft.windowsdesktop.app.runtime.win-x64.8.0.27.nupkg')
+    (Join-Path $audit 'skiasharp.nativeassets.win32.4.150.1.nupkg')
 )
+foreach ($runtimeId in @('runtimepack.Microsoft.NETCore.App.Runtime.win-x64','runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64')) { $runtimeVersion=[string]$appEntry.Value.dependencies.$runtimeId; if (-not $runtimeVersion) { throw "Published runtime package missing: $runtimeId" }; $packageName=$runtimeId.Replace('runtimepack.','').ToLowerInvariant(); $nupkgPaths += Join-Path $audit "$packageName.$runtimeVersion.nupkg" }
 foreach ($packagePath in $nupkgPaths) { if (-not (Test-Path $packagePath -PathType Leaf)) { throw "Package archive is missing for signature verification: $packagePath" } }
 $verifyOutput = & dotnet nuget verify --all $nupkgPaths 2>&1
 $verifyExitCode = $LASTEXITCODE
 $verifyLog = Join-Path $audit 'nuget-package-signature-verification.log'
 $verifyOutput | Set-Content $verifyLog
 if ($verifyExitCode -ne 0) { throw "NuGet package signature verification failed with exit code $verifyExitCode. See artifacts/license-audit/nuget-package-signature-verification.log." }
+
+foreach ($runtime in @(
+    @{ Id='Microsoft.NETCore.App.Runtime.win-x64'; Version=$coreVersion; Files=@('LICENSE.TXT','THIRD-PARTY-NOTICES.TXT') },
+    @{ Id='Microsoft.WindowsDesktop.App.Runtime.win-x64'; Version=$desktopVersion; Files=@('LICENSE') }
+)) {
+    $packageName = $runtime.Id.ToLowerInvariant()
+    $packagePath = Join-Path $audit "$packageName.$($runtime.Version).nupkg"
+    foreach ($file in $runtime.Files) {
+        $sourcePath = Join-Path $root "licenses\third-party\$($runtime.Id)\$($runtime.Version)\$file"
+        if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) { throw "RUNTIME_LICENSE_FILE_MISSING: $sourcePath" }
+        Assert-Equal (Get-RawSha256 $sourcePath) (Get-ZipEntryHash $packagePath $file) "Official runtime package original $($runtime.Id)/$file SHA-256"
+    }
+}
 
 $noticeSource = Join-Path $root 'THIRD_PARTY_NOTICES.md'
 $licensesSource = Join-Path $root 'licenses\third-party'
