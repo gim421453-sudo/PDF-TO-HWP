@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities" IgnorableNamespaces="uap rescap">
+  <!-- DEVELOPMENT PLACEHOLDERS: replace all three identity fields using Partner Center. -->
+  <Identity Name="PLACEHOLDER.PDF2HWP" Publisher="CN=PLACEHOLDER" Version="1.0.0.0" ProcessorArchitecture="x64" />
+  <Properties><DisplayName>PDF2HWP</DisplayName><PublisherDisplayName>PLACEHOLDER</PublisherDisplayName><Description>PDF to HWPX visual-fidelity converter</Description><Logo>Assets\StoreLogo.png</Logo></Properties>
+  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.19041.0" /></Dependencies>
+  <Resources><Resource Language="ko-KR" /></Resources>
+  <Applications><Application Id="App" Executable="PDF2HWP.exe" EntryPoint="Windows.FullTrustApplication"><uap:VisualElements DisplayName="PDF2HWP" Description="PDF to HWPX visual-fidelity converter" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" /></Application></Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+</Package>

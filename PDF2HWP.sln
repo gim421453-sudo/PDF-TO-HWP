@@ -1,5 +1,4 @@
-﻿
-Microsoft Visual Studio Solution File, Format Version 12.00
+﻿Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
@@ -15,6 +14,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
 EndProject
+Project("{C7167F0D-BC9F-4E6E-9F09-FF65B3E1D3D0}") = "Pdf2Hwp.StorePackage", "src\Pdf2Hwp.StorePackage\Pdf2Hwp.StorePackage.wapproj", "{D352D5E2-B94D-40C6-9D1F-BE58A3094C4A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -25,6 +26,12 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{D352D5E2-B94D-40C6-9D1F-BE58A3094C4A}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{D352D5E2-B94D-40C6-9D1F-BE58A3094C4A}.Debug|x64.ActiveCfg = Debug|x64
+		{D352D5E2-B94D-40C6-9D1F-BE58A3094C4A}.Debug|x86.ActiveCfg = Debug|x64
+		{D352D5E2-B94D-40C6-9D1F-BE58A3094C4A}.Release|Any CPU.ActiveCfg = Release|x64
+		{D352D5E2-B94D-40C6-9D1F-BE58A3094C4A}.Release|x64.ActiveCfg = Release|x64
+		{D352D5E2-B94D-40C6-9D1F-BE58A3094C4A}.Release|x86.ActiveCfg = Release|x64
 		{F1D4C2A1-80D1-4001-9001-000000000001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{F1D4C2A1-80D1-4001-9001-000000000001}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{F1D4C2A1-80D1-4001-9001-000000000001}.Debug|x64.ActiveCfg = Debug|Any CPU
