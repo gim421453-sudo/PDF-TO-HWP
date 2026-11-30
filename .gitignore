@@ -13,6 +13,11 @@ TestResults/
 # Verification output
 artifacts/verification/
 artifacts/license-audit/
+artifacts/ci-evidence/
+artifacts/ci-publish/
+artifacts/store-phase2b-publish/
+artifacts/store-phase2c-publish/
+artifacts/store-phase2d-publish/
 *.binlog
 *.trx
 
