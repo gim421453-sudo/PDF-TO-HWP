@@ -1,0 +1,21 @@
+name: Windows Store verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: Branch to verify
+        type: choice
+        required: true
+        default: feat/store-msix
+        options:
+          - feat/store-msix
+
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    uses: ./.github/workflows/verify-dotnet10.yml
+    with:
+      target_ref: ${{ inputs.target_ref }}
