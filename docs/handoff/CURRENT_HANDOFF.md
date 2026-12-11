@@ -1,5 +1,15 @@
 # Current Project Handoff
 
+## 최신 세션 — Phase 2I 원격 반영 및 검증 정정 (2026-12-12)
+
+- 판정 `CI_SECURITY_PR_READY`: feature 구현 commit `ea4e73ed893be9621cf9473be629ba74a24fbc72`를 `feat/store-msix`에 일반 push했다. workflow-only 등록 브랜치 `ci/harden-windows-store-evidence` commit `d28b86ea653c267c9226db24bf467ac2c15b482a`, Draft PR [#2](https://github.com/gim421453-sudo/PDF-TO-HWP/pull/2). main 기준 변경 파일은 `.github/workflows/verify-dotnet10.yml` 하나이며 feature와 두 workflow 파일의 blob을 대조했다. PR 병합 및 CI 실행은 하지 않았다.
+- 세션 중 도구 상태가 초기화되어 clean archive 경로가 누락된 채 일부 재검사가 작업 트리에서 실행되는 오류를 발견했다. 이후 실제 `artifacts/phase2i-clean-archive-e28161e0715b48c291140136d6a783d0/checkout`에 feature commit의 변경 파일 25개를 다시 반영하고 10개 자체검사, YAML 2개, PowerShell 26개, 보호 자산 및 reparse 사례를 해당 경로에서 재실행해 모두 통과했다. 이 정정 전 작업 트리 검사를 clean archive 결과로 취급하지 않는다. 오경로로 생성된 미추적 `undefined/`와 기존 산출물은 삭제하지 않았으며 commit 대상이 아니다.
+- 실제 제품 Restore/Release Build PASS, testhost 연결 timeout으로 TRX 실행 0건 및 전체 FAIL. 실제 라이선스 검증과 독립 재검증은 로컬에서 PASS했다. 실제 NuGet 감사는 runtime metadata 정책 판정에서 중단돼 graph/feed 미검증: `10.0.15` pin 대비 최신 metadata `10.0.16`. 사용자 승인 없이 pin 또는 보안 기준을 바꾸지 않는다. 현 runtime servicing 정보는 다음 작업 시 다시 확인한다.
+- 대상 commit의 실제 Windows CI 및 GitHub 업로드·취소 동작은 실행하지 않았다. `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. 다음은 PR 검토 후 사용자가 승인하는 경우 등록 workflow 병합 및 신규 CI 계획을 세우는 것이다. runtime pin 변경은 별도 사용자 지시가 필요하다. 최신 문서 commit의 동기화 여부와 실제 원격 SHA는 Git으로 확인한다.
+
+Last updated: 2026-12-12 (Asia/Seoul)
+Status: CI_SECURITY_PR_READY / WINDOWS_CI_NOT_RUN / RUNTIME_SERVICING_BLOCKED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
 ## 최신 세션 — Phase 2I workflow 증거 보안 연결 (2026-12-12)
 
 - 목적: 기존 Phase 2H/2I 변경을 보존하면서 네 검증 경로의 안전한 evidence, 독립 verifier 및 artifact gate 연결. 현재 브랜치 `feat/store-msix`, 작업 시작 HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`. 원격 변경 및 Draft PR 여부는 아래 후속 기록 또는 실제 원격에서 확인한다. 별도 worktree, 백업, 다른 프로젝트에 접근하지 않았다.
