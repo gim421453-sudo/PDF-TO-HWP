@@ -1,5 +1,188 @@
 # Current Project Handoff
 
+## 최신 세션 — Phase 2I workflow 증거 보안 연결 (2026-12-12)
+
+- 목적: 기존 Phase 2H/2I 변경을 보존하면서 네 검증 경로의 안전한 evidence, 독립 verifier 및 artifact gate 연결. 현재 브랜치 `feat/store-msix`, 작업 시작 HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`. 원격 변경 및 Draft PR 여부는 아래 후속 기록 또는 실제 원격에서 확인한다. 별도 worktree, 백업, 다른 프로젝트에 접근하지 않았다.
+- `.github/workflows/verify-dotnet10.yml`: 네 producer를 안전한 subprocess 출력 경로에 연결하고 canonical, publish, license, NuGet의 요약별 독립 검사와 staging을 거친 후 각각 gate outcome/conclusion 및 `approved=true`인 경우에만 정확한 단일 파일을 업로드한다. 원본 TRX·로그·dotnet 정보·EXE는 업로드하지 않는다. 실패 단계는 job 실패를 유지하고 후속 업로드를 건너뛴다. SHA 고정, `contents: read`, `windows-2025`, 7일 보존, feature ref 제한 및 SDK/runtime pin은 유지한다. publish/license job 제한은 독립 license 재검증을 위해 45분이다. Action과 GitHub 자체 출력은 통제 범위 밖이며 gate 검사와 Action 사이 시간차가 남는다. 실제 GitHub runner 실행은 없다.
+- `eng/invoke-ci-evidence-gate.ps1`, `eng/stage-ci-evidence.ps1`, `eng/ci-evidence-common.ps1`은 source 및 staged evidence의 독립 검사, 파일 목록·크기·해시·Windows 파일 식별자·reparse point를 검사한다. `tests/StorePackage/verify-evidence-gate-tests.ps1`, `verify-ci-console-tests.ps1`, `verify-workflow-security-tests.ps1`을 추가했다. 콘솔 테스트는 workflow의 실제 호출문을 실행하되 네 producer를 합성 비밀을 출력하는 fixture로 대체하며, 공식 Action 출력까지 증명하지 않는다.
+- 현 수정본을 포함한 별도 clean archive에서 기존 합성 55/55, 추가 gate 9/9 및 console 4/4, workflow 정책 29/29 PASS. TRX·Store·NuGet 자체검사 각 스크립트 PASS(개별 사례 총계는 출력하지 않음). reparse 사례는 일반 sandbox에서 접근 거부로 skip, 승인된 동일 archive 검사에서는 9/9 및 skip 0. PowerShell 26개 구문, YAML 2개 parse, 보호 자료 3개/diagnostic 17개, 원본 작업 트리 `git diff --check` PASS. gate 취소/미실행은 정적 조건 검사이며 실제 GitHub runner 동작은 미검증이다. archive는 산출물이며 stage 금지.
+- 실제 제품 검증: Restore PASS, Release Build PASS, TRX 존재, 테스트 실행 0/통과 0/실패 0/skip 0, testhost 연결 timeout으로 전체 FAIL. 0건을 테스트 통과로 해석하지 않는다. 실제 게시 EXE의 x64 single-file/self-contained, Core/Desktop runtime `10.0.15`, 고지·라이선스 디렉터리 존재 및 publish 독립 verifier PASS; EXE SHA-256 `2F757C353C2AB278A8D033544F755BB1743A7FDAAB494935285E61BD94A0F258`.
+- 승인된 네트워크 환경에서 기존 게시 EXE의 실제 NuGet signature, PDFium archive/DLL hash, provenance/attestation 및 runtime license·고지 검사 PASS, 별도 verifier 재검증 PASS. trusted-root 상태는 동일 `gh attestation verify` 과정의 결과다. 이 결과는 미커밋 로컬 수정본과 시작 HEAD 대상이며 새로운 commit이나 GitHub Actions 결과가 아니다.
+- 실제 NuGet 감사는 `AUDIT_NOT_VERIFIED`, runtime metadata 검증 이전 중단으로 graph/feed 미검증이다. Microsoft release metadata는 접근 성공 및 latest runtime `10.0.16`을 반환하나 프로젝트 pin은 사용자 보호 범위인 `10.0.15`다. runtime servicing 불일치는 실제 외부 blocker이며 임의 변경하거나 감사 기준을 완화하지 않는다. `HANCOM_3PAGE_MANUAL_REQUIRED` 유지.
+- 공식 라이선스 원문·`docs/recovery/`의 tracked diff 없음. 기존 게시·시험 산출물과 새 임시 archive, 진단 산출물은 명시적 stage에서 제외해야 한다. `artifacts/`의 해당 게시물은 현재 ignore 규칙으로 제외되지 않으므로 `git add .`/`-A`를 사용하지 않는다. 다음: 허용된 소스·문서만 명시적으로 stage하고 staged diff·비밀 검사 후 승인된 commit/push 및 main 대비 workflow-only Draft PR을 처리한다. 원격 기준 확인: main `a79d77e5c0b0735c977e3952438d9f5060bc4b50`, feature `f9d36633847cc15e916d95db7932514dff1d7db4`; 등록 브랜치는 조회 결과 없음. 새 CI 실행·PR 병합 금지.
+
+Last updated: 2026-12-12 (Asia/Seoul)
+Status: LOCAL_SECURITY_CHECKED / WINDOWS_CI_NOT_RUN / RUNTIME_SERVICING_BLOCKED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Phase 2I 라이선스 evidence 및 staging 부분 구현 (2026-12-09)
+
+- 판정 `CI_SECURITY_FIX_BLOCKED`. `feat/store-msix`, HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`. 기존 미커밋 변경과 격리 산출물 보존. 별도 worktree, 백업, 다른 프로젝트에 접근하지 않았고 commit/push/PR/CI 실행은 하지 않았다.
+- `eng/verify-license-assets.ps1`에 선택적 공개 evidence 및 실제 단계별 `PASS`/`FAIL`/`NOT_RUN` 기록을 연결했다. 게시 EXE 내부 deps를 읽고 실제 EXE 해시와 대상 SHA를 결합한다. `eng/verify-ci-evidence.ps1 -Kind license`는 PASS 단계가 있을 때 독립 프로세스로 기존 라이선스 검증 전체를 다시 실행하고 실행 파일 해시를 전후 비교한다. trusted root 관련 상태는 `gh attestation verify`의 동일 검증 결과이며 별도 독립 검증을 수행했다는 뜻이 아니다. 실제 암호학적 성공은 확인하지 못했다.
+- 로컬 실제 실패 경로 두 건에서 producer exit 1, 안전한 `FAIL`/미실행 상태 및 독립 verifier의 실패 evidence 형식 확인을 관찰했다. 외부 서명·attestation 검증의 성공이나 현재 수정본의 CI 성공을 뜻하지 않는다. 별도 임시 audit 디렉터리 사용. 기존 워크플로 연결 전이므로 네 경로 전체 console 보호는 미완료.
+- `eng/stage-ci-evidence.ps1` 추가: 정확한 단일 파일을 독립 검증하고 전용 staging에 복사한 다음 크기·해시·파일 목록·Windows 파일 식별자 및 독립 재검증을 확인한다. 파일 핸들을 열어 둔 동안 교체를 막는다. 파일 작성 핸들에서 읽기 핸들로 전환하는 사이에는 파일 식별자와 해시를 비교한다. 스크립트 종료 이후 업로드 Action까지의 시간차는 남고 workflow에 아직 연결되지 않았다. `eng/ci-evidence-common.ps1`에 파일 식별자와 canonical snapshot 확인 추가.
+- 이번 검증: canonical evidence 합성 31/31, publish schema 9/9, license schema 9/9, staging 합성 6/6 PASS; 8개 PowerShell 파일 syntax PASS; 보호 자료 3개·diagnostic 17개 해시 PASS; `git diff --check` PASS. staging의 동일 바이트 별도 파일 식별자 차이 및 잠금 중 이동 차단은 합성 확인이며 전체 교체 공격 및 Action 경계 검증은 아니다. 실제 canonical 테스트·live NuGet feed·현재 SHA 서명/attestation·전체 clean archive 및 staged 민감정보 검사는 실행하지 않았다.
+- 사용자 제공 이전 Run `46903429841`의 artifact 검사 결과: 3개 artifact/13개 파일의 TESTED_COMMIT 일치, `LICENSE_ASSETS_VERIFIED`, 패키지 서명 7개 및 PDFium 구성 라이선스 15개 기록과 기대 archive/DLL 해시 일치. 독립 attestation 원본 로그는 없고 `dotnet --info` 환경변수 섹션이 포함됐으며 주요 credential 패턴은 발견되지 않았다는 사용자 보고다. 직접 재검증하지 않았고 검사 범위 밖 민감정보 부재를 보장하지 않는다. 현재 수정본의 검증 결과로 사용하지 않는다.
+- 미완료: staging을 workflow의 성공 gate와 정확한 파일 경로에 연결하고 raw artifact 업로드를 제거한다. 네 CI 호출의 stdout/stderr 및 예외를 고정 오류만 노출하도록 보호하고 실패 전파를 검사한다. 실제 producer/verifier 중간 실패·서명/attestation 실패, gate 실패/취소, 파일 교체 및 업로드 경계 통합 회귀와 YAML/workflow policy/clean archive 전체 검증이 필요하다. 기존 workflow는 raw 자료를 계속 업로드하므로 원격 반영 금지. 다음 작업은 위 workflow 연결과 그 테스트이며 Action 실행 직전의 잔여 시간차를 명시한다.
+- 필수 gate 미완료로 staged 검사, commit, 원격 SHA, Draft PR은 해당 없음. `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. SDK 10.0.404 및 runtime 정책 10.0.15 유지. 교차 기기 준비도 `READY_WITH_WARNINGS`: 구현과 핸드오프가 미커밋이고 동기화되지 않았다.
+
+Last updated: 2026-12-09 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / IMPLEMENTATION_INCOMPLETE / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Phase 2I 게시 bundle 대조 및 라이선스 schema 착수 (2026-12-09)
+
+- 판정 `CI_SECURITY_FIX_BLOCKED`. 브랜치 `feat/store-msix`, HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`; 기존 미커밋 변경 보존. 별도 worktree 및 백업은 접근하지 않았다. 새 publish 산출물은 미추적이며 stage 금지.
+- `eng/publish-bundle-common.ps1`의 `Get-CiPublishBundleFacts`는 SDK 10.0.404 `Bundler.IsBundle`, x64 PE, bundle manifest 내부 `deps.json` 및 runtimeconfig, `System.Private.CoreLib.dll`/`PresentationFramework.dll`, Core/Desktop runtime pack `10.0.15`를 대조한다. 외부의 오래된 deps JSON을 사용하지 않는다. manifest format은 .NET 10 HostModel `Manifest.cs`/`FileEntry.cs`를 참고했다.
+- `eng/publish-win-x64.ps1`의 선택적 `CiEvidenceDirectory`/`TestedCommit` 경로는 실제 publish 성공 후 bundle 검사, 구조화 요약 작성 및 독립 `eng/verify-ci-evidence.ps1 -Kind publish`를 수행한다. CI 증거 경로의 dotnet 출력은 캡처하며 publish 실패 시 null 값의 `FAIL/PUBLISH_FAILED`를 기록하고 exit 1을 유지한다. 기존 workflow에는 미연결. 변경 파일: 위 두 스크립트, `eng/ci-evidence-common.ps1`, `eng/verify-ci-evidence.ps1`, `tests/StorePackage/verify-publish-evidence-tests.ps1`, 신규 `tests/StorePackage/verify-license-evidence-tests.ps1`, 이 handoff.
+- 실제 실행 결과: 새 self-contained publish exit 0, 생성된 evidence `PASS` 및 독립 verifier 통과. 별도 framework-dependent single-file publish exit 0 / `Bundler.IsBundle=true`이나 self-contained 검사와 위조된 `selfContained=true` evidence는 거부됐다. 실제 일반 EXE 위장도 거부. self-contained EXE 내부 runtime은 Core/Desktop `10.0.15`; framework-dependent publish가 이후 외부 deps를 바꾼 상태에서도 EXE 내부 deps 대조는 계속 성공했다. 별도 임시 사본에서 내장 Core runtime 버전을 `10.0.14`로 바꾼 경우 `PUBLISH_RUNTIME_MISMATCH` 거부. 게시 실패 유도는 exit 1, `FAIL/PUBLISH_FAILED`, 미확인 runtime null, 독립 schema verifier exit 0. 실제 GUI/변환 및 license 서명 검증은 아니다.
+- Publish 합성 schema 9건 PASS, 기존 canonical/evidence 합성 28건 PASS. 라이선스 schema의 상태/해시 일관성 검사 `Assert-LicenseEvidenceSchema` 및 합성 6건 PASS를 추가했으나 실제 license 검증 producer 및 독립 암호 검증에는 연결하지 않았다. schema에서 PASS를 받는 것은 서명/attestation 확인이 아니다. NuGet synthetic self-test, TRX/Store self-test도 통과했다.
+- `git archive HEAD`에 변경된 소스·문서와 신규 스크립트 명시 복사한 격리본에서 PowerShell syntax 및 6개 self-test 스크립트 PASS. 이는 전체 clean archive gate PASS가 아니다: workflow raw 업로드 정책 검사 FAIL (`artifacts/verification/**/*.log`, raw TRX 및 publish.log 업로드가 남음). YAML parse, artifact gate, staged 민감정보 검사는 미실행. 로컬 actual canonical test와 live NuGet feed는 재실행하지 않았다. 보호 자산 3개·diagnostic 17개 해시와 `git diff --check` PASS.
+- 실제 게시/테스트로 생성된 미추적 `artifacts/phase2i-publish-check-d56b470d4b154e31ae356f141d3bb8b5/`, `artifacts/phase2i-evidence-publish-2fe7104fa0f348e6b985430df3b8d80f/`, `artifacts/phase2i-publish-bundle-7180d0870e674a2194a09317d3097117/`, `artifacts/phase2i-fd-fixture-bccd99ea992c4be3894b8ff28666f2bd/`는 보존했고 stage 금지.
+- 미완료: 라이선스 producer의 각 실제 검사 단계 상태·독립 signature/attestation 검증 연결, 네 경로 console 전체 보호, workflow evidence gate 및 TOCTOU·정확한 파일 목록, 보안 통합 회귀, 전체 clean archive gate. `eng/verify-license-assets.ps1`는 현재 고정 외부 `bin/.../PDF2HWP.deps.json`을 읽으므로 다른 게시의 stale deps와 혼동하지 않도록 실제 게시 EXE 내 정보와의 결합이 필요하다. workflow는 여전히 원본 증거를 업로드하므로 원격 반영 불가. commit/push/PR/CI 실행 없음.
+- 다음 작업: 라이선스 실제 검증 경로의 단계 상태를 fail-closed로 기록하고 서명/attestation 결과를 독립 검증과 결합한다. 이후 console/workflow gate 및 전체 테스트 수행. `MIGRATION_PARTIALLY_VERIFIED`, `HISTORICAL_EVIDENCE_NOT_VERIFIED`, `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. 교차 기기 준비도 `READY_WITH_WARNINGS`: 변경 및 handoff 미커밋.
+
+Last updated: 2026-12-09 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / IMPLEMENTATION_INCOMPLETE / MIGRATION_PARTIALLY_VERIFIED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Phase 2I Publish evidence 부분 구현 (2026-12-08)
+
+- 판정 `CI_SECURITY_FIX_BLOCKED`. 브랜치 `feat/store-msix`, HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`; 기존 미커밋 변경을 보존했다. 별도 worktree와 백업은 접근하지 않았다.
+- `eng/ci-evidence-common.ps1`에 `Assert-PublishEvidence`를 추가했다. 정확한 schema·대상 SHA·SDK/runtime/TFM/아키텍처·성공/실패 상태·EXE 크기와 해시·파일 및 상위 경로 reparse point를 검사한다. `eng/verify-ci-evidence.ps1 -Kind publish -ExecutablePath ...`가 단일 공개 요약을 독립 검사하도록 연결했다. 단 selfContained/singleFile 값은 아직 실제 게시 설정과 출력에 연결되지 않은 입력값이므로 이 부분을 포함한 게시 evidence 전체를 검증했다고 선언하지 않는다. `eng/publish-win-x64.ps1` producer 및 workflow는 아직 연결되지 않았다.
+- `tests/StorePackage/verify-publish-evidence-tests.ps1` 합성 fixture 7건 PASS(정상, 해시/크기 변조, singleFile false, EXE 없음, 안전한 실패, 오류 코드 불일치). 기존 evidence 합성 28건과 NuGet synthetic self-test PASS. 수정 파일 PowerShell 구문 및 `git diff --check` PASS. 이 fixture는 실제 EXE 게시 또는 실제 bundle 검증이 아니다.
+- 새 격리 출력 폴더로 기존 `eng/publish-win-x64.ps1`를 실제 실행하여 exit 0, `PDF2HWP.exe` 165915118 bytes, SHA-256 `2F757C353C2AB278A8D033544F755BB1743A7FDAAB494935285E61BD94A0F258`를 확인했다. deps의 Core/Desktop runtime은 각각 `10.0.15`, 출력 디렉터리 최상위 loose DLL 0개. SDK `Microsoft.NET.HostModel.Bundle.Bundler.IsBundle`은 true를 반환했다. 이는 게시 검증이며 사용자 앱 GUI/변환 및 license/provenance 검증이 아니다. 새 산출물 `artifacts/phase2i-publish-check-d56b470d4b154e31ae356f141d3bb8b5/`은 미추적이며 삭제하지 않았다. 원격 stage 대상에서 반드시 제외한다.
+- 보호 자료 3개와 diagnostic 17개 해시 PASS. NuGet live feed는 재실행하지 않았다. clean archive, license evidence, console 보호, workflow 업로드 gate 및 검사 후 교체 방지, 실제 CI는 미완료다. `Assert-PublishEvidence`의 PASS boolean이 실제 EXE bundle 및 publish deps·runtime과 연결되지 않은 구체적 결함이 남아 있어 `PUBLISH_EVIDENCE_INTEGRATED`를 선언하지 않는다.
+- 다음 작업: 실제 publish 성공 이후에만 evidence를 생성하고 독립 verifier에서 SDK HostModel의 bundle 확인, 실제 x64 실행 파일 및 deps의 Core/Desktop runtime 버전과 설정을 대조하며 실패 보고서를 생성한다. 해당 producer/verifier 통합 및 변조 회귀가 통과하면 license evidence, console 보호, workflow gate, clean archive를 차례로 완료한다. 게이트 미통과로 commit/push/PR은 수행하지 않았다.
+- `MIGRATION_PARTIALLY_VERIFIED`, `HISTORICAL_EVIDENCE_NOT_VERIFIED`, `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. 변경과 handoff는 미커밋이므로 교차 기기 상태 `READY_WITH_WARNINGS`.
+
+Last updated: 2026-12-08 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / IMPLEMENTATION_INCOMPLETE / MIGRATION_PARTIALLY_VERIFIED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Phase 2I NuGet 독립 증거 검사 (2026-12-08)
+
+- 판정 `CI_SECURITY_FIX_BLOCKED`. `feat/store-msix` / HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`의 기존 Phase 2H/2I 미커밋 변경을 보존했다. 별도 worktree 및 백업은 접근하지 않았다.
+- `eng/ci-evidence-common.ps1`에 NuGet schema 검사 `Assert-NuGetEvidence`를 추가했다. 정확한 최상위·graph·package·finding 필드, 자료형, 네 프로젝트/TFM, SHA, 런타임 상태, package ID·version·direct/transitive를 독립 복원 graph와 대조하고 PASS와 취약점 상태의 일관성을 검사한다. `Assert-CiEvidenceFile`은 canonical 또는 nuget의 정확한 단일 파일과 reparse point·크기를 검사하고 검사한 바이트의 SHA-256을 반환한다. 업로드 시점 파일 교체 방지는 아직 구현하지 않았다.
+- `eng/verify-ci-evidence.ps1 -Kind nuget`은 허용된 프로젝트만 대상으로 실제 `project.assets.json`과 평가된 package reference graph를 다시 구성한다. `eng/audit-nuget-vulnerabilities.ps1 -CiEvidenceDirectory`는 선택적으로 구조화 요약을 기록하고 별도 프로세스 verifier를 호출하며 실패 시 오류를 전파한다. workflow에는 아직 연결되지 않았다. live vulnerability feed 성공은 확인되지 않았다.
+- `tests/StorePackage/verify-nuget-audit-tests.ps1`에 producer JSON을 독립 schema 검사기로 통과시키는 사례 및 추가 필드·package version 변조 거부, 정확한 단일 파일 허용·추가 파일 거부 검사를 추가했다. 해당 NuGet 합성 self-test PASS, 기존 evidence 합성 28건 PASS, 수정된 PowerShell syntax 및 `git diff --check` PASS. 별도로 기존 로컬 복원 graph를 사용한 합성 성공 요약을 verifier가 통과했다. 이때 runtime/feed 성공은 fixture로 가정했으므로 실제 감사 성공이 아니다.
+- 실제 감사 호출은 exit 1, 공개 요약 `FAIL`/`AUDIT_NOT_VERIFIED`, SHA 일치였고 독립 verifier exit 0을 확인했다. 실패 요약이 안전하게 검사됐다는 의미이며 취약점 feed 검증은 미완료다. 보호 자료 3개·diagnostic 17개 해시 PASS. 전체 clean archive 및 CI는 미실행.
+- 미완료: NuGet 실제 취약점 feed 성공 및 CI 통합, publish/license evidence, console 보호, workflow upload gate 및 검사 후 파일 교체 방지, 신규 통합 보안 회귀, clean archive, staged 검사. 기존 workflow raw 업로드는 아직 남아 있다. 필수 gate 미통과이므로 commit/push/등록 브랜치/PR을 수행하지 않았다. 다음 작업은 publish evidence schema와 실제 게시 파일·설정 대조를 구현하고 fixture를 검증한 뒤 license 및 workflow 보안을 연결하는 것이다.
+- `MIGRATION_PARTIALLY_VERIFIED`, `HISTORICAL_EVIDENCE_NOT_VERIFIED`, `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. 구현과 이 handoff는 미커밋이며 교차 기기 상태 `READY_WITH_WARNINGS`.
+
+Last updated: 2026-12-08 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / IMPLEMENTATION_INCOMPLETE / MIGRATION_PARTIALLY_VERIFIED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — F-2 등록 확인 및 Phase 2I NuGet 증거 후속 (2026-12-08)
+
+- `git worktree list --porcelain`만 실행하여 현재 `F:/dev/PDF-TO-HWP`는 `feat/store-msix`/`f9d36633847cc15e916d95db7932514dff1d7db4`, 별도 등록 `C:/dev/PDF-TO-HWP/.build-ci-registration/ci-register-windows-store-verification`은 branch `ci/register-windows-store-verification`/`ceaef5e1d78baf141f1a47c6fde161e3800c3d50`임을 확인했다. C 경로는 이전에 확인된 `C:\dev` → `F:\dev` 정션을 통해 접근하는 등록명이며, 등록 정보만으로 현재 feature 브랜치 충돌은 확인되지 않았다. 별도 worktree 디렉터리는 열지 않았고 등록 정보는 변경하지 않았다.
+- `eng/nuget-audit-common.ps1`에 `New-SafeNuGetAuditEvidence`를 추가해 검증된 graph만 재구성하고, 4개 프로젝트/TFM, checkout SHA, runtime servicing, 취약점 여부에 따라 PASS를 제한했다. `eng/audit-nuget-vulnerabilities.ps1`는 실제 checkout SHA를 기록하고 `EXPECTED_COMMIT`이 설정된 경우 일치 여부를 검사한다. 취약점이 발견됐으나 advisory 상세가 안전하게 직렬화되지 못한 경우에도 실패 코드 `VULNERABILITIES_FOUND`를 유지한다. 이 구현은 아직 독립 schema gate 및 workflow에 연결되지 않았으며 CI 보안 완료가 아니다.
+- `tests/StorePackage/verify-nuget-audit-tests.ps1`에 네 프로젝트 요약 PASS, 프로젝트 누락, runtime 미검증, SHA 오류, 취약점 검출 상태 보존 및 검출 상태의 PASS 거부 검사를 추가했다. 기존 NuGet synthetic self-test와 evidence synthetic 28건 PASS, 수정된 PowerShell syntax PASS, 보호 자산 3개와 diagnostic 17개 해시 PASS, `git diff --check` PASS. 실제 live feed, build/test, clean archive 및 업로드 gate 검증은 이번에 실행하지 않았다.
+- 미완료: NuGet 증거의 독립 schema 검증 및 graph와 최종 파일 일치 검증, publish/license evidence, console 보호, workflow 업로드 gate 및 파일 교체 방지, 통합 회귀와 clean archive. 기존 main workflow의 raw artifact 업로드 위험은 그대로다. 이 상태로 원격 반영 불가. 새로운 commit/push/PR/CI 실행 없음. 기존 미커밋 작업은 보존했다.
+- 다음 작업: NuGet 공개 증거의 schema 및 실제 graph 결합을 완성하고 publish/license evidence, console 보호와 workflow gate를 구현한다. 모든 로컬 보안 게이트 통과 후 사용자 기존 승인 범위에서 feature commit/push 및 workflow-only Draft PR을 진행한다. `MIGRATION_PARTIALLY_VERIFIED`, `HANCOM_3PAGE_MANUAL_REQUIRED`, `HISTORICAL_EVIDENCE_NOT_VERIFIED` 유지. 교차 기기 준비도 `READY_WITH_WARNINGS`: 구현과 handoff는 미커밋이다.
+
+Last updated: 2026-12-08 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / IMPLEMENTATION_INCOMPLETE / MIGRATION_PARTIALLY_VERIFIED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Phase 2I NuGet graph 증거 부분 구현 (2026-12-08)
+
+- 판정 `CI_SECURITY_FIX_BLOCKED`. 프로젝트 실제 경로 `F:\dev\PDF-TO-HWP`, 브랜치 `feat/store-msix`, HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`. 기존 Phase 2H/2I 미커밋 변경을 보존했다. 별도 Git worktree 및 이전 백업은 이번 작업에서 탐색하지 않았다.
+- `eng/nuget-audit-common.ps1`의 `New-SafeNuGetGraphEvidence`는 허용된 네 프로젝트/TFM, 복원 graph의 패키지 ID·버전 및 direct/transitive 분류를 새 객체에 복사하고, 취약점의 패키지·버전이 graph에 속하는지, 심각도와 인증정보/query/fragment 없는 GitHub GHSA 경로인지 검사한다. `eng/audit-nuget-vulnerabilities.ps1`는 해당 graph 요약을 성공/실패 보고서에 추가한다. 원본 JSON 전체를 저장하지 않는다. 알려진 취약점은 계속 실패로 처리한다.
+- 신규 합성 검사: 정상 graph, 정상 GHSA 식별자, 인증정보 query가 있는 advisory 거부, graph 버전 불일치 거부. 기존 NuGet self-test 및 TRX/Store self-test PASS, 기존 evidence self-test 28건 PASS, 수정 스크립트 PowerShell syntax PASS, 보호 자산 3개·diagnostic 17개 해시 PASS, `git diff --check` PASS. 신규 네 검사는 기존 NuGet 스크립트에 포함되어 총계 별도 출력은 없으며 4개 assertion을 실행했다.
+- 미완료: NuGet testedCommit 및 전체 schema gate, 정상 graph와 취약점 상태에 대한 독립 통합 검증, 실패 상세의 안전한 전달, publish/license evidence, console 보호, workflow 수정 및 업로드 gate·TOCTOU 대책, clean archive 통합 검증, 실제 build/test. 기존 workflow는 raw 증거를 업로드하므로 수정본을 안전하다고 판정하지 않는다. 외부 live NuGet feed와 기존 artifact는 미검증이다. 공식 라이선스 원문과 `docs/recovery`의 전후 전체 해시는 미수행.
+- 다음 작업: 안전한 NuGet 증거를 testedCommit에 결합하고 schema verifier에 연결한 뒤 publish/license 및 CI 업로드 gate를 구현하고 전체 보안 회귀와 clean archive를 통과시킨다. 로컬 필수 게이트 미완료로 commit/push/등록 브랜치/Draft PR/CI 실행은 수행하지 않았다. `MIGRATION_PARTIALLY_VERIFIED`, `HANCOM_3PAGE_MANUAL_REQUIRED`, `HISTORICAL_EVIDENCE_NOT_VERIFIED` 유지. 변경은 미커밋이며 교차 기기 준비도 `READY_WITH_WARNINGS`.
+
+Last updated: 2026-12-08 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / IMPLEMENTATION_INCOMPLETE / MIGRATION_PARTIALLY_VERIFIED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Phase 2I canonical evidence 연결 (2026-12-07)
+
+- 판정 `CI_SECURITY_FIX_BLOCKED`: `feat/store-msix`의 기존 미커밋 변경을 보존하며 HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`에서 이어서 작업했다. CI 실행, commit, push, PR은 하지 않았다.
+- `eng/verify-test-results.ps1`에 실제 TRX의 필수 카운터를 엄격하게 읽는 `Get-TestResultCounts`를 추가하고 기존 122건·실패·skip 판정에서 재사용했다. `eng/ci-evidence-common.ps1`에 `New-CanonicalEvidence`를 추가하여 실제 TRX가 없거나 잘못된 경우 카운터를 null로, 실제 0건인 경우 0으로 남긴다. `eng/verify.ps1`에 선택적 `CiEvidenceDirectory` 및 `TestedCommit` 입력을 추가했고 요청 시 실제 checkout SHA 및 SDK를 확인한 뒤 요약을 생성하고 기존 schema 검사기를 호출한다. 기존 workflow에는 아직 연결되지 않았다.
+- `tests/StorePackage/verify-ci-evidence-tests.ps1`에 TRX 미존재/실제 0건/122건 성공의 합성 경로 3개를 더해 총 28건 PASS, 실패 0건. 기존 TRX/Store/NuGet 합성 자체검사 PASS, 수정 PowerShell 구문 검사 PASS, 보호 자산 3개와 diagnostic manifest 17개 해시 PASS, `git diff --check` PASS. 테스트 fixture는 실제 회귀 테스트 결과가 아니다.
+- 미완료: 신규 `verify.ps1`의 실 CI 실행 및 clean archive 통합, NuGet/publish/license 공개 schema 및 실제 결과 연결, console 보호, workflow gate와 파일 교체 방지, 나머지 통합 회귀, workflow 정책 검증, 공식 라이선스와 `docs/recovery`의 전후 해시, staged 민감정보 검사. 기존 workflow의 raw 증거 업로드는 여전히 남아 있으며 로컬 canonical testhost timeout과 live NuGet DNS 오류도 미해결이다. 과거 artifact 상세는 `HISTORICAL_EVIDENCE_NOT_VERIFIED`.
+- 정확한 다음 작업: NuGet evidence를 graph 및 advisory 검증 결과에서 allowlist로 생성하고 publish/license schema와 실패 전파를 완성한 후 workflow를 안전한 gate에 연결한다. 이후 요청된 clean archive와 모든 보안 회귀를 통과해야만 commit/push 및 workflow-only Draft PR을 수행한다. `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. 이 기록과 코드 변경은 미커밋이며 교차 기기 상태 `READY_WITH_WARNINGS`.
+
+Last updated: 2026-12-07 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / IMPLEMENTATION_INCOMPLETE / HISTORICAL_EVIDENCE_NOT_VERIFIED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Phase 2I 보안 모듈 구현 재개 (2026-12-06)
+
+- 상태 `CI_SECURITY_FIX_BLOCKED`: 기존 Phase 2H/2I 미커밋 변경을 보존하고 `feat/store-msix` HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`에서 작업했다. 신규 원격 반영 및 CI 실행은 하지 않았다.
+- 새 `eng/ci-evidence-common.ps1`에 canonical 공개 요약의 정확한 필드 집합, 커밋 SHA, SDK, 상태, 실제 테스트 수의 일관성 및 단일 JSON 파일/크기/reparse point 검사를 구현했다. `eng/verify-ci-evidence.ps1`는 안전한 고정 결과 코드와 SHA-256을 반환한다. 아직 workflow에서 사용하지 않으며 검사 후 파일 교체 방지 기능도 없다.
+- 새 `tests/StorePackage/verify-ci-evidence-tests.ps1`를 실행해 합성 입력 25건 PASS, 0건 FAIL을 확인했다. 현재 검사는 필드 위장·추가 필드·상태·커밋·테스트 수를 대상으로 하며 파일 경로·링크·업로드 차단·검사 후 교체 등 사용자 요청 항목 전체를 아직 검증하지 않는다. 세 신규 PowerShell 파일 구문 PASS. 보호 자산 3개 및 diagnostic 17개 해시 PASS, `git diff --check` PASS. 라이선스 원문 및 docs/recovery 전체의 전후 해시 비교는 미수행.
+- 미완료: 공통 모듈의 package/advisory/상대경로 및 나머지 job schema, NuGet 공개 증거 완성, canonical 실제 TRX 연결, publish/license 요약, console 보호, 파일 변경 방지 및 workflow 업로드 gate, 30개 요청 항목 전체에 대한 실제 회귀, clean archive 통합 검증, staged 민감정보 검사, workflow 등록 브랜치 및 Draft PR. 기존 main workflow의 raw artifact 업로드 위험은 여전히 존재한다. 기존 artifact 접근 `HISTORICAL_EVIDENCE_NOT_VERIFIED`.
+- 다음 작업: 공통 모듈과 신규 25개 합성 검사를 확장하고 각 job 실제 결과와 업로드 gate에 연결한다. 모든 필수 검증 통과 전 commit/push/PR 금지, 실제 CI 실행 금지. `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. 미커밋 신규 파일 3개 및 기존 변경으로 교차 기기 상태 `READY_WITH_WARNINGS`.
+
+Last updated: 2026-12-06 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / IMPLEMENTATION_INCOMPLETE / HISTORICAL_EVIDENCE_NOT_VERIFIED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Phase 2I 통합 CI 증거 보안 작업 착수 (2026-12-03)
+
+- 판정 `CI_SECURITY_FIX_BLOCKED`. 사용자 승인 범위에 feature 수정 및 workflow-only Draft PR 준비가 포함되지만, 필수 보안 게이트는 아직 구현되지 않아 원격 반영하지 않았다. `feat/store-msix`, HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`; 기존 미커밋 Phase 2H 변경 보존.
+- `eng/audit-nuget-vulnerabilities.ps1`에서 외부 CLI stdout/stderr와 원본 JSON을 audit log/실패 보고서에 복사하는 경로를 제거하고 외부 예외 상세는 고정 오류 코드로 바꿨다. 성공 보고서의 전체 inventory, vulnerability report 및 restore graph 직렬화도 제거했다. 이는 부분 수정이며 전체 allowlist schema, 검증된 advisory 식별자·패키지별 증거, 실패 경로 및 console 보호가 완성됐다는 의미가 아니다. 이 수정의 PowerShell 구문과 기존 NuGet synthetic self-test PASS, `git diff --check` PASS. 신규 보안 회귀 0건, 전체 clean archive 검증 미수행.
+- 현재 workflow가 원본 dotnet info, diagnostic log, TRX, publish/license/signature/attestation log를 `if: always()`로 업로드하므로 위험 경로는 남아 있다. 공통 evidence 생성기, schema/경로/symlink 검증, 게이트와 게이트 성공 조건 upload, 성공·실패 요약, 20개 이상 합성 보안 회귀, clean archive 및 workflow 정책 검증은 모두 미완료다. 기존 artifact 상세 접근도 미확인 (`HISTORICAL_EVIDENCE_NOT_VERIFIED`).
+- 다음 정확한 작업: 현재 `eng/audit-nuget-vulnerabilities.ps1`의 부분 변경을 검토하고 allowlist 기반 검증된 NuGet package/advisory 결과와 고정 오류 코드 체계를 완성한다. 이어서 각 job의 안전한 summary 생성과 원본 비공개 경로, immutable evidence gate 및 upload 연결을 구현하고 사용자 명시 검증을 모두 수행한다. 보호 자산·라이선스 원문 변경 금지. 전체 게이트 통과 전 commit/push/PR 금지, 실제 CI 실행 금지.
+- `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. handoff 및 구현은 미커밋이므로 교차 기기 준비도 `READY_WITH_WARNINGS`.
+
+Last updated: 2026-12-03 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / IMPLEMENTATION_INCOMPLETE / HISTORICAL_EVIDENCE_NOT_VERIFIED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Phase 2I 증거 업로드 구조 점검 (2026-12-03)
+
+- 판정 `CI_SECURITY_FIX_BLOCKED`: 기본 브랜치의 reusable workflow가 검증 스크립트를 통하지 않고 `dotnet --info`, SDK/runtime 목록을 파일로 리다이렉트하고, `if: always()`로 해당 파일과 canonical의 모든 `*.log`, TRX, publish/license/signature/attestation 원본 로그를 업로드한다. `eng/verify.ps1`의 restore/build는 `-v:diag` 출력이다. 저장 전에 안전한 허용 필드만 추출하고 실패 시 원본 업로드를 차단하려면 `.github/workflows/verify-dotnet10.yml`의 evidence 생성·업로드 경로/조건 변경이 필요하다. 해당 workflow는 main에서 호출되므로 feature 스크립트 변경만으로 직접 실행되는 `dotnet --info` 리다이렉트 및 upload 조건을 제어할 수 없다.
+- 로컬 `dotnet --info` 출력에 환경 변수 섹션이 실제 존재함을 내용 노출 없이 확인했다. `dotnet msbuild`의 별도 합성 marker 확인 시도는 exit 1 및 marker 미검출이므로 환경값 노출의 실증으로 간주하지 않는다. 기존 실행 artifact 내용과 실제 비밀값 노출 여부는 확인하지 않았다.
+- 사용자의 명시 지시대로 workflow 변경이 필요한 상황에서 원격 반영 및 신규 CI 실행을 중단했다. 기존 `eng/audit-nuget-vulnerabilities.ps1`의 regex 기반 정제 및 원본 JSON 보관 결함은 아직 수정되지 않았고, allowlist 구현 및 20개 이상 보안 회귀와 전체 artifact 검증도 미실행이다. `EVIDENCE_SECURITY_VERIFIED`는 선언하지 않는다. 기존 Phase 2H 작업 트리 변경은 보존했다.
+- 후속 변경 범위: 안전한 구조화 evidence 생성기와 합성 보안 회귀, NuGet 원본 응답/예외 출력 제거, 각 job의 원본 로그·TRX·환경 정보에 대한 검증 및 fail-closed 업로드 경로를 설계한다. workflow-only 변경을 main에 반영하는 별도 절차가 필요하다. 제품 검증 및 TRX 기준, PDFium attestation 및 취약점 feed 검사는 유지한다.
+- 신규 commit/push/run 없음. 기존 Run `46903429841`이 마지막 확인된 CI이며 `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. 현재 feature HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`; 최신 원격 SHA는 이번 세션에 재조회하지 않았다. 교차 기기 상태 `READY_WITH_WARNINGS`: 작업 및 이 기록은 미커밋이다.
+
+Last updated: 2026-12-03 (Asia/Seoul)
+Status: CI_SECURITY_FIX_BLOCKED / WORKFLOW_EVIDENCE_REDESIGN_REQUIRED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Microsoft Store Phase 2I 사전 검토 (2026-12-03)
+
+- 판정 `WINDOWS_CI_EXECUTION_BLOCKED`: Phase 2H 감사 증거 정제의 보안 결함으로 커밋·푸시와 신규 CI 실행을 보류했다. 시작/현재 `feat/store-msix`, HEAD 및 조회한 원격 feature SHA `f9d36633847cc15e916d95db7932514dff1d7db4`. 기존 Phase 2H 미커밋 변경 보존.
+- `eng/audit-nuget-vulnerabilities.ps1`의 `Protect-AuditEvidence`는 `Authorization: Bearer <value>`에서 Bearer만 치환하고 값은 남기며, `api_key` URL query 값과 사용자 이름이 포함된 절대 경로도 제거하지 않는다. 합성 문자열로 세 사례가 남는 것을 확인했다. `Invoke-PackageList` 출력과 `rawJson`이 artifact에 기록될 수 있으므로 사용자의 민감정보 제거 기준을 만족하지 않는다. 실제 비밀값 유출 여부는 확인되지 않았다.
+- PowerShell 구문, TRX/Store/NuGet synthetic self-test, 보호 자산 3개와 diagnostic 17개, `git diff --check` PASS. Phase 2H 로컬 canonical testhost timeout 및 live NuGet DNS 실패는 유지된다. staged 민감정보 검사는 stage 전 보안 결함이 발견되어 실행하지 않았다.
+- 커밋/푸시/CI dispatch는 하지 않았다. 신규 commit SHA, Run ID/URL, job 결과, 실제 테스트 수, publish/license/PDFium/NuGet/runtime 결과는 없음. 기존 Run `46903429841` 결과는 아래 Phase 2G 기록 참조. `HANCOM_3PAGE_MANUAL_REQUIRED` 유지.
+- 다음 작업: 실패 증거를 안전한 allowlist 구조로 제한하거나 인증값·개인 경로 제거를 보장하도록 수정하고 해당 사례를 회귀 검증한 후, staged 민감정보 검사와 명시 파일 커밋/일반 push, 신규 workflow dispatch를 수행한다. handoff는 로컬 미커밋이며 교차 기기 준비도 `READY_WITH_WARNINGS`.
+
+Last updated: 2026-12-03 (Asia/Seoul)
+Status: WINDOWS_CI_EXECUTION_BLOCKED / AUDIT_EVIDENCE_REDACTION_INCOMPLETE / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Microsoft Store 배포 준비 Phase 2H (2026-12-03)
+
+- 목표: 실제 Windows CI Run `46903429841`의 TRX self-test 경로 오류와 NuGet package-list inventory schema 오류를 최소 수정했다. 작업은 `feat/store-msix`, 시작/현재 tracked HEAD `f9d36633847cc15e916d95db7932514dff1d7db4`에서 수행했다. 원격 branch 확인: `main` `a79d77e5c0b0735c977e3952438d9f5060bc4b50`, `feat/store-msix` `f9d36633847cc15e916d95db7932514dff1d7db4`; GitHub PR #1은 merged. 이전 세션의 미커밋 handoff 기록을 보존했다.
+- 원격 CI 실패 근거: canonical job `143539183235`의 `tests/StorePackage/verify-phase2a-tests.ps1`가 고정된 `artifacts/verification/test-results-selftest.trx`에 부모 폴더 없이 쓰다 실패했다. NuGet job `143539183382`는 `src/pdf2hwp.app/pdf2hwp.app.csproj/net10.0-windows/topLevelPackages` 속성 누락으로 실패했다. Run의 세 downstream `TESTED_COMMIT`은 feature SHA와 일치했으나 실제 canonical test는 실행되지 않았다. 당시 NuGet artifact ZIP 상세 내용은 이 환경에서 열람할 수 없었으며, 실패 위치는 job log로 확인하고 현재 SDK의 clean restore에서 JSON 생략 형식을 재현했다.
+- TRX self-test 수정: `tests/StorePackage/verify-phase2a-tests.ps1`가 GUID 기반의 전용 임시 디렉터리와 `FileMode.CreateNew` fixture 파일을 사용하고 `finally`에서 자신이 만든 디렉터리만 정리한다. 기존 `artifacts/verification` 결과에는 쓰거나 삭제하지 않는다. 전체 최소 테스트 122, 실패/skip 및 malformed/missing TRX 판정은 유지했다.
+- Store 자체검사 수정: `tests/StorePackage/verify-store-tests.ps1` fixture를 고유한 `%TEMP%` 디렉터리로 옮겼고, 임시 경로가 temp root 아래인지 확인한 후 자체 생성 디렉터리만 `finally`에서 정리한다. 기존 `artifacts/verification`, `obj/bin`, 로컬 결과 파일을 요구하지 않는다. `verify-nuget-audit-tests.ps1`도 기존 `obj/bin` 또는 CI evidence 경로 의존 없이 실행됨을 clean archive에서 검증했다.
+- 실제 SDK/JSON 확인: SDK `10.0.404`로 tracked `HEAD`를 `git archive`한 깨끗한 임시 checkout에서 App을 `win-x64`, RuntimeFrameworkVersion `10.0.15`로 복원한 후 `dotnet package list --include-transitive --format json --output-version 1`을 실행했다. App 응답은 `topLevelPackages` 속성 자체가 없고 `transitivePackages` 9개를 반환했다. `dotnet msbuild -getItem:PackageReference` 결과는 빈 배열이며 app TFM restore graph도 비어 있지 않아 전이 패키지 인벤토리는 계속 전부 검사해야 한다. 별도 TFM 결과: Core direct/transitive 0개, Infrastructure direct 2/transitive 7개, Tests direct 3/transitive 19개.
+- NuGet parser/audit 수정: `eng/nuget-audit-common.ps1`는 각 복원 후 `project.assets.json`의 정확한 TFM/RID graph와 `dotnet msbuild -getItem:PackageReference` 평가 결과를 읽어 인벤토리를 검증한다. 직접 참조가 0개일 때만 생략된 빈 `topLevelPackages`를 허용한다. 기대 direct/transitive 그룹 자체 생략, 실제 graph 패키지 누락, 버전 불일치, null/잘못된 배열, 추가 미확인 패키지, TFM/프로젝트 누락은 계속 실패한다. 앱 필수 패키지 5종, WAP 제외 근거, runtime servicing, 취약점/problems 검사와 command exit 검사는 유지했다. `eng/audit-nuget-vulnerabilities.ps1`는 성공/실패 JSON에 restore graph를 남기고 파싱 실패 시 검사 종류·프로젝트·TFM 및 원본 report를 기존 allowlist `nuget-vulnerability-report.json`에 기록한다. URL 자격 증명과 token/password 성격 문자열은 저장 전에 제거하며 취약점 feed/runtime metadata 실패는 `SECURITY_AUDIT_NOT_VERIFIED`다.
+- 합성 회귀: TRX self-test는 122건 PASS, 0건/121건/실패/skip/missing/malformed TRX를 검사한다. NuGet self-test는 App/Core 빈 direct inventory, 누락 top-level을 graph에서 허용하는 경우, 실제 direct/transitive 누락 및 버전 불일치, malformed/null 그룹, project/TFM 누락, feed failure, 취약점, 필수 앱 패키지, runtime metadata를 검사한다. Store/NuGet/TRX 세 synthetic script 모두 수정된 파일을 복사한 clean `git archive` checkout에서 PASS했다. 네 프로젝트 모두 실제 restore graph 대 package-list JSON 대조 PASS했고 앱 필수 패키지 확인도 PASS했다.
+- Canonical 로컬 결과: 짧은 경로의 clean archive checkout에서 Restore exit `0`, Release Build exit `0`; testhost는 기존 패턴의 `TEST_EXECUTION_TIMEOUT`, TRX `total=0, passed=0, failed=0, notExecuted=0`으로 종료했다. 이는 Run 46903429841의 최초 실패 원인이었던 self-test 디렉터리 문제와 별개이며 변환 엔진 실패로 해석하지 않는다. 검사 timeout은 180초다. 긴 sandbox Temp 경로로 한 번 실행한 시도는 Windows 260자 제한으로 Build가 실패했으며, 이 환경 인공 경로 원인을 분리하기 위해 짧은 격리 경로에서 다시 실행했다.
+- Live 보안 감사: 수정된 audit script는 Microsoft release metadata 호스트 `builds.dotnet.microsoft.com` DNS 실패로 `SECURITY_AUDIT_NOT_VERIFIED`를 기록했다. 별도로 네 프로젝트의 실제 `dotnet package list --vulnerable --include-transitive` 요청도 각각 `api.nuget.org` service index DNS 실패 및 exit `1`을 반환했다. feed 접근 불가를 취약점 0건으로 처리하지 않았고, live vulnerability result는 `NOT VERIFIED`다. 이 실행에서 패키지 업데이트/설치, 보안 설정 변경은 하지 않았다.
+- 보호 자료/whitespace: sample #23 SHA-256 `CEF60905336D3AF0B1E2D308D54D16764B4CBF10DA90D1FAF06E26C1CD6D7DED`, 두 Golden SHA-256 `CE7D9151F38FAA90C32C7D7A11C866EE81FA478FC2963A236194A8DDCCF69F4D`, diagnostic manifest 17개 모두 길이와 SHA-256 일치. `git diff --check` PASS.
+- 변경 파일: `tests/StorePackage/verify-phase2a-tests.ps1`, `tests/StorePackage/verify-store-tests.ps1`, `tests/StorePackage/verify-nuget-audit-tests.ps1`, `eng/nuget-audit-common.ps1`, `eng/audit-nuget-vulnerabilities.ps1`, `CHANGELOG.md`, `docs/deployment/WINDOWS_CI.md`, `docs/handoff/CURRENT_HANDOFF.md`. 변환 엔진과 main workflow는 수정하지 않았다. `git add/commit/push`, 새 CI dispatch는 수행하지 않았다.
+- 판정: `CI_FAILURE_FIXES_READY` — 합성·실제 SDK inventory/graph 검증은 통과해 실패 수정은 후속 feature 검토/게시 준비가 됐다. 새 Windows CI가 성공하기 전 `WINDOWS_CI_VERIFIED` 또는 `STORE_READY`는 선언하지 않는다. live NuGet feed가 DNS에서 막혔고 로컬 canonical testhost는 timeout이라 해당 검증은 미완료다.
+- 다음 정확한 작업: 작업 트리 diff를 검토하고 사용자가 승인한 후 feature 브랜치 변경을 커밋/푸시한 다음, 이전 run의 failed-job 재실행 대신 새로운 `workflow_dispatch` run으로 같은 SHA 계약·122+ tests·취약점 feed·publish/license gates를 검증한다. 이번 세션에서는 금지 지시에 따라 CI/commit/push하지 않는다. Store 제출은 하지 않는다.
+- `HANCOM_3PAGE_MANUAL_REQUIRED` 유지. 교차 기기 준비도 `READY_WITH_WARNINGS`: 변경과 handoff는 로컬 미커밋 상태이며 원격 동기화 전이다.
+
+Last updated: 2026-12-03 (Asia/Seoul)
+Status: CI_FAILURE_FIXES_READY / WINDOWS_CI_FAILED_PREVIOUS_RUN / LOCAL_CANONICAL_TEST_TIMEOUT / NUGET_LIVE_AUDIT_NOT_VERIFIED / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
+## 최신 세션 — Microsoft Store 배포 준비 Phase 2G (2026-12-02)
+
+- 목표: PR #1 병합 후 Windows Store verification workflow를 1회 실행하고 실제 Windows CI 및 증거를 확인했다. GitHub에서 PR #1은 merged이며 remote `main`은 `a79d77e5c0b0735c977e3952438d9f5060bc4b50`, remote `feat/store-msix`는 `f9d36633847cc15e916d95db7932514dff1d7db4`다. 로컬은 `feat/store-msix` / `f9d36633847cc15e916d95db7932514dff1d7db4`, 작업 시작 시 clean 및 feature remote와 일치했다. main에는 workflow 파일 두 개만 반영됐다.
+- Workflow는 GitHub Actions에서 활성 상태였고 이전 실행이 없는 것을 확인한 뒤 한 번만 dispatch했다. Run #1: [46903429841](https://github.com/gim421453-sudo/PDF-TO-HWP/actions/runs/46903429841), URL `https://github.com/gim421453-sudo/PDF-TO-HWP/actions/runs/46903429841`; event `workflow_dispatch`, dispatch ref `main` SHA `a79d77e5c0b0735c977e3952438d9f5060bc4b50`, input `target_ref=feat/store-msix`. 최종 `completed/failure`. 자동 재실행/수동 재실행은 하지 않았다.
+- Job 결과: `Resolve and validate target commit` PASS; `Restore, Release build, and regression tests` FAIL; `Single-file publish and license provenance` PASS; `Direct and transitive NuGet vulnerability audit` FAIL. 세 downstream job의 checkout 로그와 기록 단계 모두 `TESTED_COMMIT=f9d36633847cc15e916d95db7932514dff1d7db4`로 일치한다.
+- 실패 원인 1: canonical job의 `Run TRX, Store, and NuGet audit synthetic self-tests`가 첫 스크립트 `tests/StorePackage/verify-phase2a-tests.ps1`에서 중단됐다. `artifacts/verification/test-results-selftest.trx`의 상위 디렉터리를 찾을 수 없다는 경로 오류로 self-test가 종료 코드 1을 반환했다. 이어지는 canonical Restore/Release build/regression test 단계는 `skipped`였다. 결과 artifact/log에는 `artifacts/verification/**/*.trx`가 없으므로 실제 TRX와 실패/미실행 테스트 케이스 수는 산출되지 않았다. 실제 canonical 테스트 실행 수는 0이며, 테스트 케이스의 failed/skipped 수는 미측정이다. Restore/Release build도 실행되지 않아 결과를 주장할 수 없다.
+- 실패 원인 2: NuGet vulnerability audit는 `eng/nuget-audit-common.ps1:95`에서 `SECURITY_AUDIT_NOT_VERIFIED: INVENTORY_GROUP_MISSING`로 종료했다. 취약점 없는 결과로 간주하지 않는다. 업로드된 audit evidence는 확인을 위해 다운로드 요청했으나 실행 환경의 호스트 DNS 차단으로 ZIP 내용을 열지 못했다. 로그에서 정확한 누락 inventory group 값은 확인되지 않았다.
+- Publish/license job은 성공했다. 단일 win-x64 EXE publish step과 `eng/verify-license-assets.ps1` 검증 step이 모두 성공했고, 해당 산출물은 artifact `pdf2hwp-publish-license-verification` (ID `15618155435`)에 업로드됐다. `setup-dotnet` 로그는 SDK `10.0.404` 및 .NET Core Runtime `10.0.15`가 runner에 이미 있음을 보였으며 workflow runtime 정책 검사도 통과했다. PDFium attestation/signature/license 검증을 포함한 단계가 성공했으나 개별 로그 파일은 artifact 안에 있어 ZIP 내용을 읽지 못했다. 따라서 job 단계 성공은 확인됐지만 개별 PDFium attestation 상세 출력과 `LICENSE_ASSETS_VERIFIED` 표식 문자열은 직접 열람으로 재확인하지 못했다.
+- 증거 artifact 3개가 업로드되어 ID `15618155435` (publish/license), `15617560854` (NuGet audit), `15617470556` (canonical verification)로 확인됐다. GitHub connector로 각 다운로드를 요청해 파일 참조를 받았으나 signed artifact URL에 대한 현재 환경의 DNS 오류로 로컬 내용을 분석하지 못했다. Windows runner 로그의 테스트 harness 오류 및 NuGet inventory 오류는 확인했다. runner는 Windows Server 2025 / `windows-2025-vs2026`; protected asset precheck는 `PROTECTED_ASSETS_VERIFIED: protected=3 diagnostic=17`로 통과했다.
+- 검증 범위: Actions run/jobs API, 각 job step 요약 및 로그, artifact 목록/다운로드 응답을 확인했다. `gh` CLI는 인증 실패로 작동하지 않아 run 생성은 인증된 GitHub UI에서 사용자 승인 범위 내 한 번만 실행했고 이후 GitHub connector로 조회했다. artifact ZIP 로컬 검사는 네트워크 DNS로 막혔다. 코드 수정, 보안 설정 변경, Windows 보안 정책 변경, Store 제출, 추가 workflow dispatch는 하지 않았다.
+- 판정: `WINDOWS_CI_FAILED`. CI 전체 gate 실패이며 Windows 테스트 및 NuGet 보안 감사는 검증되지 않았다. 성공한 publish/license job을 전체 PASS로 확대하지 않는다.
+- 다음 정확한 작업: Windows runner의 self-test가 TRX 출력 디렉터리를 선행 생성하도록 수정하고, NuGet audit가 inventory-group 누락 원인을 드러내도록 점검한다. 사용자의 금번 지시에 따라 이 세션에서는 추가 코드 수정이나 CI 재실행을 하지 않았다. 수정 후 CI 재실행 전 별도 승인/지시가 필요하다. Store 제출은 진행하지 않는다.
+- Hancom 3페이지 수동 검증은 계속 필요하며 `HANCOM_3PAGE_MANUAL_REQUIRED`를 유지한다. 기능 패키지/WACK/Store 제출은 수행하지 않았다. 핸드오프 변경은 로컬 미커밋이므로 교차 기기 준비도는 `READY_WITH_WARNINGS`다.
+
+Last updated: 2026-12-02 (Asia/Seoul)
+Status: WINDOWS_CI_FAILED / PUBLISH_LICENSE_JOB_PASSED / SECURITY_AUDIT_NOT_VERIFIED / CANONICAL_TESTS_NOT_RUN / HANCOM_3PAGE_MANUAL_REQUIRED / READY_WITH_WARNINGS
+
 ## 최신 세션 — Microsoft Store 배포 준비 Phase 2F (2026-12-01)
 
 - 목표: PR #1의 CI 실행 전 리뷰 문제를 수정했다. 시작 branch `feat/store-msix`, 시작 HEAD `60cb16f8f35d43a75e2acb4c6cdc325c30b2e4f9`; 구현 commit `4ee808f4f06a7c92d82aa7374c6c8755dfdcdd14` (`ci: align Windows Store review safeguards`)를 feature remote에 일반 push했다. 이후 핸드오프 갱신 commit도 feature remote에 일반 push했고, local/origin 동기화를 재확인했다.

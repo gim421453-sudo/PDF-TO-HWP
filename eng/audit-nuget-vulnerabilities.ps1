@@ -1,4 +1,4 @@
-param([string]$ReportPath = 'artifacts\ci-evidence\nuget-vulnerability-report.json')
+param([string]$ReportPath = 'artifacts\ci-evidence\nuget-vulnerability-report.json', [string]$CiEvidenceDirectory)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'nuget-audit-common.ps1')
@@ -16,17 +16,32 @@ $log = [System.Collections.Generic.List[string]]::new()
 $findings = [System.Collections.Generic.List[object]]::new()
 $inventoryReports = [ordered]@{}
 $vulnerabilityReports = [ordered]@{}
+$packageGraphs = @{}
+$safeGraphs = [System.Collections.Generic.List[object]]::new()
 $wapprojPath = 'src/Pdf2Hwp.StorePackage/Pdf2Hwp.StorePackage.wapproj'
 $requiredAppPackages = @('bblanchon.PDFium.Win32','PDFtoImage','PdfPig','SkiaSharp','SkiaSharp.NativeAssets.Win32')
 $status = 'SECURITY_AUDIT_NOT_VERIFIED'
 $runtimeServicing = $null
+$currentReportEvidence = $null
+$testedCommit = (& git -C $root rev-parse HEAD 2>$null | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $testedCommit -cnotmatch '^[0-9a-f]{40}$') { throw 'SECURITY_AUDIT_COMMIT_INVALID' }
+if ($env:EXPECTED_COMMIT -and $testedCommit -cne $env:EXPECTED_COMMIT) { throw 'SECURITY_AUDIT_COMMIT_MISMATCH' }
+
+function Write-NuGetPublicEvidence([object]$Evidence) {
+    if ([string]::IsNullOrWhiteSpace($CiEvidenceDirectory)) { return }
+    New-Item -ItemType Directory -Path $CiEvidenceDirectory -Force | Out-Null
+    $path=Join-Path $CiEvidenceDirectory 'nuget-verification.summary.json'
+    $Evidence | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $path -Encoding utf8
+    $verifier=Join-Path $PSScriptRoot 'verify-ci-evidence.ps1'
+    $null = & pwsh -NoProfile -File $verifier -Directory $CiEvidenceDirectory -ExpectedCommit $testedCommit -Kind nuget 2>&1
+    if ($LASTEXITCODE -ne 0) { throw 'SECURITY_AUDIT_EVIDENCE_VERIFICATION_FAILED' }
+}
 
 function Invoke-PackageList([string[]]$Arguments, [string]$Name) {
-    $log.Add("=== $Name ===")
+    $log.Add('PACKAGE_LIST_STARTED')
     $output = @(& dotnet @Arguments 2>&1)
     $code = $LASTEXITCODE
-    $output | ForEach-Object { $log.Add([string]$_) }
-    Assert-AuditCommandExitCode $code $Name
+    if ($code -ne 0) { throw 'SECURITY_AUDIT_COMMAND_FAILED' }
     ($output | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
 }
 
@@ -45,7 +60,7 @@ try {
         $metadataResponse = Invoke-WebRequest -Uri $runtimeMetadataUri -TimeoutSec 30
         $runtimeServicing = Assert-RuntimeReleaseMetadata ([string]$metadataResponse.Content) $runtimeVersion
     } catch {
-        throw "SECURITY_AUDIT_NOT_VERIFIED: RUNTIME_RELEASE_METADATA_UNAVAILABLE_OR_INVALID: $($_.Exception.Message)"
+        throw 'SECURITY_AUDIT_RUNTIME_METADATA_FAILED'
     }
     $log.Add("RUNTIME_SERVICING=$($runtimeServicing.status) pinned=$($runtimeServicing.pinned) latest=$($runtimeServicing.latest)")
 
@@ -62,15 +77,18 @@ try {
         $log.Add("=== restore $projectRelative ===")
         $restoreOutput = @(& dotnet @restoreArguments 2>&1)
         $restoreCode = $LASTEXITCODE
-        $restoreOutput | ForEach-Object { $log.Add([string]$_) }
-        Assert-AuditCommandExitCode $restoreCode "restore:$projectRelative"
+        if ($restoreCode -ne 0) { throw 'SECURITY_AUDIT_RESTORE_FAILED' }
 
         foreach ($framework in $frameworks) {
             $reportFrameworkMap = @{ $projectKey = @($framework) }
+            $packageGraph = Get-RestorePackageGraph $projectFull $framework
+            $graphMap = @{ "$projectKey|$framework" = $packageGraph }
+            $packageGraphs["$projectRelative|$framework"] = $packageGraph
             $commonArgs = @('package','list','--project',$projectFull,'--no-restore','--framework',$framework,'--include-transitive','--format','json','--output-version','1')
 
             $inventoryJson = Invoke-PackageList $commonArgs "inventory:${projectRelative}:$framework"
-            $inventory = ConvertFrom-NuGetAuditReport $inventoryJson @($projectRelative) $reportFrameworkMap $root -RequirePackageInventory
+            $currentReportEvidence = $null
+            $inventory = ConvertFrom-NuGetAuditReport $inventoryJson @($projectRelative) $reportFrameworkMap $root -RequirePackageInventory -ExpectedPackageGraphsByProjectFramework $graphMap
             $inventoryReports["$projectRelative|$framework"] = $inventory.report
             if ($projectRelative -eq 'src/pdf2hwp.app/pdf2hwp.app.csproj') {
                 $null = Assert-RequiredAppPackages $inventory $root
@@ -78,50 +96,30 @@ try {
 
             $vulnerabilityArgs = @('package','list','--project',$projectFull,'--no-restore','--framework',$framework,'--vulnerable','--include-transitive','--format','json','--output-version','1')
             $vulnerabilityJson = Invoke-PackageList $vulnerabilityArgs "vulnerability:${projectRelative}:$framework"
+            $currentReportEvidence = $null
             $audit = ConvertFrom-NuGetAuditReport $vulnerabilityJson @($projectRelative) $reportFrameworkMap $root
             $vulnerabilityReports["$projectRelative|$framework"] = $audit.report
             foreach ($finding in $audit.findings) { $findings.Add($finding) }
+            $safeGraphs.Add((New-SafeNuGetGraphEvidence $projectRelative $framework $packageGraph @($audit.findings)))
         }
     }
 
     $status = if ($findings.Count -gt 0) { 'VULNERABILITIES_FOUND' } else { 'APP_NUGET_GRAPH_VERIFIED_RUNTIME_PATCH_CURRENT' }
-    $summary = [ordered]@{
-        status = $status
-        sdk = (dotnet --version)
-        targetFramework = $appFrameworkFallback
-        runtimeFrameworkVersion = $runtimeVersion
-        runtimeServicing = $runtimeServicing
-        packageAuditScope = 'Every .csproj listed in PDF2HWP.sln: top-level and transitive NuGet packages per declared TFM.'
-        excludedProjects = @(@{ path=$wapprojPath; reason='DesktopBridge packaging project has no PackageReference graph; referenced app project is separately audited.' })
-        runtimeNuGetAdvisories = 'Runtime patch freshness is checked against Microsoft release metadata. Runtime package signature, resolved publish version, and license material are checked by the independent publish/license job; this is not a second NuGet advisory feed query.'
-        requiredAppPackages = $requiredAppPackages
-        projects = $solutionProjects
-        inventories = $inventoryReports
-        vulnerabilityReports = $vulnerabilityReports
-        findings = @($findings)
-    }
+    $summary = New-SafeNuGetAuditEvidence $testedCommit @($safeGraphs) $runtimeServicing.status $(if($findings.Count -gt 0){'FAIL'}else{'PASS'})
     $log | Set-Content -LiteralPath $logPath -Encoding utf8
     $summary | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $reportPathResolved -Encoding utf8
     $summary | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $summaryPath -Encoding utf8
+    Write-NuGetPublicEvidence $summary
     if ($findings.Count -gt 0) { throw "NUGET_VULNERABILITIES_FOUND: $($findings.Count) package entries; see $summaryPath" }
     Write-Output "APP_NUGET_GRAPH_VERIFIED_RUNTIME_PATCH_CURRENT: projects=$($solutionProjects.Count) frameworks=$($inventoryReports.Count) runtime=$runtimeVersion vulnerablePackages=0"
 } catch {
-    $failureReason = $_.Exception.Message
+    $failureReason = if ($findings.Count -gt 0) { 'NUGET_VULNERABILITIES_FOUND' } else { 'SECURITY_AUDIT_NOT_VERIFIED' }
     $log.Add("AUDIT_STATUS=$failureReason")
     $log | Set-Content -LiteralPath $logPath -Encoding utf8
-    [ordered]@{
-        status = if ($failureReason -like '*NUGET_VULNERABILITIES_FOUND*') { 'VULNERABILITIES_FOUND' } else { 'SECURITY_AUDIT_NOT_VERIFIED' }
-        reason = $failureReason
-        sdk = (dotnet --version)
-        runtimeFrameworkVersion = $runtimeVersion
-        runtimeServicing = $runtimeServicing
-        packageAuditScope = 'Every .csproj listed in PDF2HWP.sln, excluding the DesktopBridge .wapproj.'
-        excludedProjects = @(@{ path=$wapprojPath; reason='No PackageReference graph; referenced app project is separately audited.' })
-        runtimeNuGetAdvisories = 'NOT_VERIFIED_BY_THIS_REPORT'
-        projects = @($solutionProjects)
-        inventories = $inventoryReports
-        vulnerabilityReports = $vulnerabilityReports
-        findings = @($findings)
-    } | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $summaryPath -Encoding utf8
-    throw
+    $runtimeState = if ($null -ne $runtimeServicing) { $runtimeServicing.status } else { 'NOT_VERIFIED' }
+    $failureSummary = New-SafeNuGetAuditEvidence $testedCommit @($safeGraphs) $runtimeState 'FAIL' ($findings.Count -gt 0)
+    $failureSummary | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $reportPathResolved -Encoding utf8
+    $failureSummary | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $summaryPath -Encoding utf8
+    Write-NuGetPublicEvidence $failureSummary
+    throw $failureReason
 }

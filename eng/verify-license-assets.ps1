@@ -1,12 +1,33 @@
 param(
-    [string]$PublishDirectory = 'artifacts\win-x64-singlefile'
+    [string]$PublishDirectory = 'artifacts\win-x64-singlefile',
+    [string]$CiEvidenceDirectory,
+    [string]$TestedCommit,
+    [string]$AuditDirectory = 'artifacts\license-audit'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$audit = Join-Path $root 'artifacts\license-audit'
+$audit = if ([IO.Path]::IsPathRooted($AuditDirectory)) { $AuditDirectory } else { Join-Path $root $AuditDirectory }
 $publish = if ([System.IO.Path]::IsPathRooted($PublishDirectory)) { $PublishDirectory } else { Join-Path $root $PublishDirectory }
 $expectedDllHash = 'D3D9F4B7C9DABE3363F30779C5C3C715C47332749FA590E4B4A2B8B6780CB1C4'
 $expectedArchiveHash = '88276459349B291C41F10422DAD0210F007C04D919C8FA56472B6B7C6406ADF4'
+$checkedExecutableHash=$null
+$licenseStates=[ordered]@{nugetSignatures='NOT_RUN';runtimeLicense='NOT_RUN';pdfiumArchive='NOT_RUN';pdfiumDll='NOT_RUN';provenance='NOT_RUN';attestation='NOT_RUN';trustedRoot='NOT_RUN';redistributionNotices='NOT_RUN'}
+$activeLicenseStage=$null
+if ($CiEvidenceDirectory) {
+    $actualCommit=(& git -C $root rev-parse HEAD 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $TestedCommit -cnotmatch '^[0-9a-f]{40}$' -or $actualCommit -cne $TestedCommit) { throw 'LICENSE_COMMIT_INVALID' }
+    if (Test-Path -LiteralPath $CiEvidenceDirectory) { throw 'LICENSE_EVIDENCE_DIRECTORY_EXISTS' }
+}
+function Write-LicensePublicEvidence([string]$Result) {
+    if (-not $CiEvidenceDirectory) { return }
+    . (Join-Path $PSScriptRoot 'ci-evidence-common.ps1')
+    $record=[pscustomobject][ordered]@{schemaVersion=1;kind='license';testedCommit=$TestedCommit;executableSha256=$checkedExecutableHash;nugetSignatures=$licenseStates.nugetSignatures;runtimeLicense=$licenseStates.runtimeLicense;pdfiumArchive=$licenseStates.pdfiumArchive;pdfiumDll=$licenseStates.pdfiumDll;provenance=$licenseStates.provenance;attestation=$licenseStates.attestation;trustedRoot=$licenseStates.trustedRoot;redistributionNotices=$licenseStates.redistributionNotices;archiveSha256=$(if($licenseStates.pdfiumArchive -eq 'PASS'){$expectedArchiveHash}else{$null});dllSha256=$(if($licenseStates.pdfiumDll -eq 'PASS'){$expectedDllHash}else{$null});result=$Result;errorCode=$(if($Result -eq 'PASS'){'NONE'}else{'LICENSE_VERIFICATION_FAILED'})}
+    Assert-LicenseEvidenceSchema $record $TestedCommit
+    if (Test-Path -LiteralPath $CiEvidenceDirectory) { throw 'LICENSE_EVIDENCE_DIRECTORY_EXISTS' }
+    New-Item -ItemType Directory -Path $CiEvidenceDirectory -ErrorAction Stop | Out-Null
+    $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $CiEvidenceDirectory 'license-verification.summary.json') -Encoding utf8
+}
+try {
 
 function Assert-Equal([string]$actual, [string]$expected, [string]$label) {
     if ($actual -ine $expected) { throw "$label mismatch. Expected '$expected', got '$actual'." }
@@ -32,7 +53,7 @@ function Assert-TextAssetEqual([string]$sourcePath, [string]$targetPath, [string
     $sourceRaw = Get-RawSha256 $sourcePath
     $targetRaw = Get-RawSha256 $targetPath
     if ($sourceRaw -ieq $targetRaw) {
-        Write-Output "TEXT_CONTENT_VERIFIED: $label (raw SHA-256 exact match: $sourceRaw)"
+        if (-not $CiEvidenceDirectory) { Write-Output "TEXT_CONTENT_VERIFIED: $label (raw SHA-256 exact match: $sourceRaw)" }
         return
     }
     $sourceCanonical = Get-CanonicalTextSha256 $sourcePath
@@ -40,8 +61,8 @@ function Assert-TextAssetEqual([string]$sourcePath, [string]$targetPath, [string
     if ($sourceCanonical -ine $targetCanonical) {
         throw "$label text content mismatch. Source canonical SHA-256 '$sourceCanonical', target canonical SHA-256 '$targetCanonical'; source raw SHA-256 '$sourceRaw', target raw SHA-256 '$targetRaw'."
     }
-    Write-Output "TEXT_CONTENT_VERIFIED: $label (canonical SHA-256: $sourceCanonical)"
-    if ($sourceRaw -ine $targetRaw) {
+    if (-not $CiEvidenceDirectory) { Write-Output "TEXT_CONTENT_VERIFIED: $label (canonical SHA-256: $sourceCanonical)" }
+    if ($sourceRaw -ine $targetRaw -and -not $CiEvidenceDirectory) {
         Write-Output "RAW_EOL_DIFFERENCE: $label (source raw SHA-256: $sourceRaw; target raw SHA-256: $targetRaw)"
     }
 }
@@ -79,7 +100,14 @@ $appTargetFramework = $appProject.Project.PropertyGroup | Where-Object TargetFra
 $runtimePolicyVersion = $buildProps.Project.PropertyGroup | Where-Object RuntimeFrameworkVersion | Select-Object -ExpandProperty RuntimeFrameworkVersion -First 1
 if (-not $assetFrameworkName -or -not $appTargetFramework) { throw 'TARGET_FRAMEWORK_MISSING' }
 if (-not $runtimePolicyVersion) { throw 'AUDITED_RUNTIME_VERSION_MISSING' }
-$publishedDeps = Get-Content (Join-Path $root "src\Pdf2Hwp.App\bin\Release\$appTargetFramework\win-x64\PDF2HWP.deps.json") -Raw | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'publish-bundle-common.ps1')
+$sdk=(& dotnet --version 2>$null | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $sdk -cne '10.0.404') { throw 'LICENSE_SDK_INVALID' }
+$dotnet=Get-Command dotnet -CommandType Application -ErrorAction Stop | Select-Object -First 1
+$hostModel=Join-Path (Split-Path $dotnet.Source -Parent) 'sdk/10.0.404/Microsoft.NET.HostModel.dll'
+$bundle=Get-CiPublishBundleFacts (Join-Path $publish 'PDF2HWP.exe') $hostModel -IncludeDeps
+$checkedExecutableHash=(Get-FileHash -LiteralPath (Join-Path $publish 'PDF2HWP.exe') -Algorithm SHA256).Hash
+$publishedDeps = $bundle.embeddedDeps
 $publishedApp = $publishedDeps.targets.PSObject.Properties[$publishedDeps.runtimeTarget.name].Value.PSObject.Properties | Where-Object Name -like 'PDF2HWP/*' | Select-Object -First 1
 $coreVersion = [string]$publishedApp.Value.dependencies.'runtimepack.Microsoft.NETCore.App.Runtime.win-x64'
 $desktopVersion = [string]$publishedApp.Value.dependencies.'runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64'
@@ -106,7 +134,7 @@ foreach ($download in $downloads) {
 $releaseDirectory = Join-Path $audit 'release'
 if (-not (Test-Path (Join-Path $releaseDirectory 'bin\pdfium.dll') -PathType Leaf)) {
     New-Item -ItemType Directory -Force -Path $releaseDirectory | Out-Null
-    & tar.exe -xzf (Join-Path $audit 'pdfium-win-x64.tgz') -C $releaseDirectory
+    if ($CiEvidenceDirectory) { $null=@(& tar.exe -xzf (Join-Path $audit 'pdfium-win-x64.tgz') -C $releaseDirectory 2>&1) } else { & tar.exe -xzf (Join-Path $audit 'pdfium-win-x64.tgz') -C $releaseDirectory }
     if ($LASTEXITCODE -ne 0) { throw "Could not extract the official PDFium release archive (exit code $LASTEXITCODE)." }
 }
 
@@ -132,8 +160,7 @@ if ($null -eq $frameworkAssets) { throw "The $assetFrameworkName dependency targ
 if ($null -eq $frameworkAssets.'bblanchon.PDFium.Win32/152.0.7961'.runtimeTargets.'runtimes/win-x64/native/pdfium.dll') {
     throw 'The expected win-x64 PDFium native runtime asset is missing.'
 }
-$appDepsPath = Join-Path $root "src\Pdf2Hwp.App\bin\Release\$appTargetFramework\win-x64\PDF2HWP.deps.json"
-$appDeps = Get-Content $appDepsPath -Raw | ConvertFrom-Json
+$appDeps = $publishedDeps
 $publishedPackages = @($appDeps.libraries.PSObject.Properties | Where-Object { $_.Value.type -in @('package','runtimepack') } | ForEach-Object Name)
 foreach ($package in @('PdfPig/0.1.15','PDFtoImage/5.4.0','bblanchon.PDFium.Win32/152.0.7961','SkiaSharp/4.150.1','SkiaSharp.NativeAssets.Win32/4.150.1')) {
     if ($package -notin $publishedPackages) { throw "Resolved publish dependency missing from PDF2HWP.deps.json: $package" }
@@ -164,15 +191,19 @@ $projectDll = Join-Path $root "src\Pdf2Hwp.App\bin\Release\$appTargetFramework\w
 foreach ($required in @($archive,$attestationPath,$nupkg,$releaseDll,$projectDll)) {
     if (-not (Test-Path $required -PathType Leaf)) { throw "Required local audit/build file is missing: $required" }
 }
+$activeLicenseStage='pdfiumArchive'
 Assert-Equal (Get-RawSha256 $archive) $expectedArchiveHash 'Official PDFium release archive SHA-256'
+$licenseStates.pdfiumArchive='PASS';$activeLicenseStage='provenance'
 $payload = (Get-Content $attestationPath -Raw | ConvertFrom-Json).dsseEnvelope.payload
 $statement = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
 $subject = $statement.subject | Where-Object name -eq 'pdfium-win-x64.tgz' | Select-Object -First 1
 if ($null -eq $subject) { throw 'The attestation does not name pdfium-win-x64.tgz.' }
 Assert-Equal $subject.digest.sha256 $expectedArchiveHash 'Attested PDFium release archive digest'
+$activeLicenseStage='pdfiumDll'
 Assert-Equal (Get-ZipEntryHash $nupkg 'runtimes/win-x64/native/pdfium.dll') $expectedDllHash 'NuGet package PDFium DLL SHA-256'
 Assert-Equal (Get-RawSha256 $releaseDll) $expectedDllHash 'Official release archive PDFium DLL SHA-256'
 Assert-Equal (Get-RawSha256 $projectDll) $expectedDllHash 'Project Release PDFium DLL SHA-256'
+$licenseStates.pdfiumDll='PASS';$activeLicenseStage='provenance'
 Assert-Equal (Get-Content (Join-Path $audit 'release\VERSION') -Raw).Trim() "MAJOR=152`nMINOR=0`nBUILD=7961`nPATCH=0" 'Official archive PDFium version'
 
 $pdfiumLicenseSource = Join-Path $audit 'release\licenses'
@@ -185,6 +216,7 @@ foreach ($name in $archiveLicenseNames) {
     if (-not (Test-Path $target -PathType Leaf)) { throw "PDFium original notice was not preserved: $name" }
     Assert-TextAssetEqual $source $target "Preserved PDFium original '$name'"
 }
+$activeLicenseStage='nugetSignatures'
 
 $nupkgPaths = @(
     (Join-Path $audit 'bblanchon.PDFium.Win32.152.0.7961.nupkg'),
@@ -200,6 +232,7 @@ $verifyExitCode = $LASTEXITCODE
 $verifyLog = Join-Path $audit 'nuget-package-signature-verification.log'
 $verifyOutput | Set-Content $verifyLog
 if ($verifyExitCode -ne 0) { throw "NuGet package signature verification failed with exit code $verifyExitCode. See artifacts/license-audit/nuget-package-signature-verification.log." }
+$licenseStates.nugetSignatures='PASS';$activeLicenseStage='runtimeLicense'
 
 foreach ($runtime in @(
     @{ Id='Microsoft.NETCore.App.Runtime.win-x64'; Version=$coreVersion; Files=@('LICENSE.TXT','THIRD-PARTY-NOTICES.TXT') },
@@ -213,6 +246,7 @@ foreach ($runtime in @(
         Assert-Equal (Get-RawSha256 $sourcePath) (Get-ZipEntryHash $packagePath $file) "Official runtime package original $($runtime.Id)/$file SHA-256"
     }
 }
+$licenseStates.runtimeLicense='PASS';$activeLicenseStage='redistributionNotices'
 
 $noticeSource = Join-Path $root 'THIRD_PARTY_NOTICES.md'
 $licensesSource = Join-Path $root 'licenses\third-party'
@@ -226,6 +260,7 @@ foreach ($sourceFile in Get-ChildItem $licensesSource -Recurse -File) {
     if (-not (Test-Path $publishedFile -PathType Leaf)) { throw "Published package is missing original license/notice: $relative" }
     Assert-TextAssetEqual $sourceFile.FullName $publishedFile "Published original license/notice '$relative'"
 }
+$licenseStates.redistributionNotices='PASS';$activeLicenseStage='attestation'
 
 $gh = Get-Command gh -ErrorAction SilentlyContinue
 if ($null -eq $gh) { throw 'GitHub CLI is required to cryptographically verify the downloaded release attestation.' }
@@ -235,10 +270,21 @@ $ghOutput = & gh attestation verify $archive --bundle $attestationPath --repo bb
 $ghExitCode = $LASTEXITCODE
 $ghOutput | Set-Content $attestationLog
 if ($ghExitCode -ne 0) { throw "PDFium release attestation verification failed with exit code $ghExitCode. See artifacts/license-audit/pdfium-attestation-verification.log." }
+$licenseStates.provenance='PASS';$licenseStates.attestation='PASS';$licenseStates.trustedRoot='PASS';$activeLicenseStage=$null
+Write-LicensePublicEvidence 'PASS'
 
 Write-Output 'LICENSE_ASSETS_VERIFIED'
 Write-Output "PDFium archive SHA-256: $expectedArchiveHash"
 Write-Output "PDFium DLL SHA-256 (NuGet/release/project): $expectedDllHash"
 Write-Output "PDFium component license files: $($archiveLicenseNames.Count)"
 Write-Output "NuGet packages with verified signatures: $($nupkgPaths.Count)"
-Write-Output "Published notice bundle: $noticeOutput + $licensesOutput"
+if (-not $CiEvidenceDirectory) { Write-Output "Published notice bundle: $noticeOutput + $licensesOutput" }
+} catch {
+    if ($CiEvidenceDirectory) {
+        if ($activeLicenseStage -and $licenseStates[$activeLicenseStage] -eq 'NOT_RUN') { $licenseStates[$activeLicenseStage]='FAIL' }
+        try { Write-LicensePublicEvidence 'FAIL' } catch { }
+        Write-Error 'LICENSE_VERIFICATION_FAILED' -ErrorAction Continue
+        exit 1
+    }
+    throw
+}

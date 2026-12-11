@@ -9,8 +9,12 @@ Assert-StoreVersion '1.0.0.0'
 foreach ($v in @('0.1.0.0','1.0.0.1','1.0.0','1.65536.0.0')) { ExpectFailure { Assert-StoreVersion $v } 'STORE_VERSION_INVALID' }
 ExpectFailure { Assert-StoreIdentity 'PLACEHOLDER.PDF2HWP' 'CN=PLACEHOLDER' 'PLACEHOLDER' } 'STORE_IDENTITY_REQUIRED'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$dir = Join-Path $root ('artifacts/verification/store-tests-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $dir -Force | Out-Null
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('pdf2hwp-store-selftest-' + [guid]::NewGuid().ToString('N'))
+if (Test-Path -LiteralPath $dir) { throw 'STORE_SELF_TEST_TEMP_COLLISION' }
+$cleanupRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+if (-not ([IO.Path]::GetFullPath($dir)).StartsWith($cleanupRoot,[StringComparison]::OrdinalIgnoreCase)) { throw 'STORE_SELF_TEST_TEMP_PATH_INVALID' }
+New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
+try {
 ExpectFailure { Assert-StoreAssets $dir } 'STORE_VISUAL_ASSETS_REQUIRED'
 $manifest = (Get-Content -Raw (Join-Path $root 'src/Pdf2Hwp.StorePackage/Package.appxmanifest')).Replace('PLACEHOLDER.PDF2HWP','Example.TestApp').Replace('CN=PLACEHOLDER','CN=TestOnly').Replace('<PublisherDisplayName>PLACEHOLDER','<PublisherDisplayName>TestOnly')
 [xml]$buildProps = Get-Content -Raw -LiteralPath (Join-Path $root 'Directory.Build.props')
@@ -44,4 +48,7 @@ $verify = Join-Path $root 'eng/verify-store-package.ps1'
 $null = & $verify -PackagePath (NewFixture 'valid.msix' 'valid')
 ExpectFailure { & $verify -PackagePath (NewFixture 'prohibited.msix' 'prohibited') } 'STORE_PROHIBITED_FILES'
 ExpectFailure { & $verify -PackagePath (NewFixture 'missing.msix' 'missing') } 'STORE_PACKAGE_ENTRY_MISSING'
+} finally {
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+}
 Write-Output 'STORE_VERIFIER_SELF_TEST_PASS: synthetic fixtures only; no actual package validated'

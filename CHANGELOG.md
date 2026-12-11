@@ -11,6 +11,8 @@ Record verified, release-relevant product or operator changes here. No release e
 
 ### Fixed
 
+- Restrict Windows CI artifacts to independently checked structured evidence and gate uploads on verified staging, while suppressing raw verification output from the workflow console.
+- Isolate Windows CI TRX and Store verifier synthetic fixtures in unique temporary directories, and validate NuGet package-list inventories against evaluated direct references and the restored package graph while preserving sanitized failure evidence.
 - Reuse a cached source PDF SHA-256 only while file length, last-write time, and the Windows filesystem change time remain stable; recompute when a reliable change stamp is unavailable.
 - Atomically reserve compatibility-sample output directories, reject non-empty explicit output directories, and allow only one concurrent generator to write to a path, protecting tracked sample fixtures from overwrite.
 - Store Visual Fidelity render artifacts inside a marked conversion workspace so normal completion cleans them and startup can reclaim stale workspaces after a crash.

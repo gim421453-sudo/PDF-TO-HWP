@@ -1,7 +1,12 @@
-param([string]$Configuration = 'Release')
+param([string]$Configuration = 'Release', [string]$CiEvidenceDirectory, [string]$TestedCommit)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'verify-test-results.ps1')
+if ($CiEvidenceDirectory) {
+    . (Join-Path $PSScriptRoot 'ci-evidence-common.ps1')
+    $actualCommit = (& git -C $root rev-parse HEAD 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $TestedCommit -cnotmatch '^[0-9a-f]{40}$' -or $actualCommit -cne $TestedCommit) { throw 'CI_TESTED_COMMIT_INVALID' }
+}
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $root "artifacts\verification\$stamp"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -49,4 +54,12 @@ if ($build -eq 0 -and (Test-Path $dll)) {
 Write-Output $testResult
 $summary = [ordered]@{ timestamp=(Get-Date).ToString('o'); sdk=(dotnet --version); restoreExitCode=$restore; buildExitCode=$build; testExitCode=$test; testResult=$testResult; result=if($restore -eq 0 -and $build -eq 0 -and $test -eq 0 -and $testResult -eq 'TEST_EXECUTION_VERIFIED'){'PASS'}else{'FAIL'} }
 $summary | ConvertTo-Json | Set-Content (Join-Path $out 'verification-summary.json')
+if ($CiEvidenceDirectory) {
+    $sdk = (& dotnet --version 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $sdk -cne '10.0.404') { throw 'CI_SDK_INVALID' }
+    $evidence = New-CanonicalEvidence $TestedCommit $sdk $restore $build $test $testResult (Join-Path $out 'test.trx')
+    New-Item -ItemType Directory -Path $CiEvidenceDirectory -Force | Out-Null
+    $evidence | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $CiEvidenceDirectory 'canonical-verification.summary.json') -Encoding utf8
+    $null = Assert-CiEvidenceFile $CiEvidenceDirectory $TestedCommit
+}
 if ($summary.result -eq 'PASS') { exit 0 }; exit 1
